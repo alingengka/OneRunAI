@@ -17,20 +17,18 @@ export const defaultSilenceOptions: SilenceOptions = {
   padding: 0.08,
 };
 
-function newAudioContext(): AudioContext {
-  const Ctx: typeof AudioContext =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  return new Ctx();
-}
-
+/**
+ * Decodes with an OfflineAudioContext, never a live AudioContext: on iPhone
+ * and iPad a live one switches the page's sound to "ambient", which the
+ * ring/silent switch mutes, and the editor's preview video went silent with
+ * it (the export, made from the decoded audio, still had sound).
+ */
 async function decodeBytes(bytes: ArrayBuffer): Promise<AudioBuffer> {
-  const ctx = newAudioContext();
-  try {
-    return await ctx.decodeAudioData(bytes);
-  } finally {
-    void ctx.close();
-  }
+  const Ctx: typeof OfflineAudioContext =
+    window.OfflineAudioContext ??
+    (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext })
+      .webkitOfflineAudioContext;
+  return new Ctx(1, 1, 48000).decodeAudioData(bytes);
 }
 
 /**

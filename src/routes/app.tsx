@@ -2602,6 +2602,9 @@ function Studio() {
       // a tap; waking it on every play could stall the video starting, so
       // only when there are effects to hear.
       if (sounds.length) unlockAudio();
+      // Media playback, not "ambient": iPhone mutes ambient sound with the
+      // ring/silent switch, and the preview played silent. A no-op once set.
+      restoreAudioSession();
       seeker.flush();
       v.muted = mutedRef.current; // the warm-up plays muted
       playIntentRef.current = true;

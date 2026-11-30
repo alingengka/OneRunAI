@@ -287,6 +287,15 @@ async function openEditor(browser: Browser, mode: Mode, proxy: boolean): Promise
         }
         return decode.call(this, data, ...rest);
       };
+      // A live AudioContext switches iPhone's page sound to "ambient", which
+      // the ring/silent switch mutes: the preview video went silent. Count them.
+      w["__liveAudioContexts"] = 0;
+      w["AudioContext"] = new Proxy(AudioContext, {
+        construct(target, args: unknown[]) {
+          (w["__liveAudioContexts"] as number)++;
+          return Reflect.construct(target, args);
+        },
+      });
     }, CANVAS_CAP_BYTES);
   }
   const page = await context.newPage();
@@ -403,6 +412,13 @@ async function run(browser: Browser, fixture: Fixture, mode: Mode, proxy: boolea
     await page.waitForTimeout(1500);
     const uploadErrors = await errorToasts(page);
     if (uploadErrors.length) fail(`error ตอนอัปโหลด: ${uploadErrors.join(" | ")}`);
+    if (mode === "iphone") {
+      const live = await page.evaluate(
+        () => (window as unknown as { __liveAudioContexts?: number }).__liveAudioContexts ?? 0,
+      );
+      if (live)
+        fail(`ใส่คลิปแล้วสร้าง AudioContext ${live} ตัว — iPhone โหมดเงียบจะปิดเสียงพรีวิว`);
+    }
 
     if (proxy && fixture.heavy) {
       const preview = await page.evaluate(async () => {
