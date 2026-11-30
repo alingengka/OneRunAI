@@ -157,7 +157,43 @@ function makeFixtures(): Fixture[] {
     "-shortest",
     pauses,
   );
+  // Clips whose sound is not 48/44.1 kHz AAC: camera and screen-recorder PCM,
+  // MP3, browser recordings (WebM/Opus) and odd sample rates.
+  const variant = (name: string, out: string, audio: string[], video = h264): Fixture => {
+    const file = join(dir, out);
+    ffmpeg(
+      "-f",
+      "lavfi",
+      "-i",
+      `testsrc=s=1080x1920:r=${FPS}:d=${SECONDS}`,
+      ...speech,
+      ...video,
+      ...audio,
+      "-shortest",
+      file,
+    );
+    return { name, file };
+  };
+  const otherAudio = [
+    variant("เสียงอื่น: PCM 48 kHz (กล้อง/อัดจอ)", "pcm.mov", [
+      "-c:a",
+      "pcm_s16le",
+      "-ar",
+      "48000",
+    ]),
+    variant("เสียงอื่น: PCM 96 kHz 24-bit", "pcm96.mov", ["-c:a", "pcm_s24le", "-ar", "96000"]),
+    variant("เสียงอื่น: MP3", "mp3.mp4", ["-c:a", "libmp3lame", "-ar", "44100"]),
+    variant("เสียงอื่น: AAC 22 kHz", "aac22.mp4", ["-c:a", "aac", "-ar", "22050"]),
+    variant("เสียงอื่น: AAC 96 kHz", "aac96.mp4", ["-c:a", "aac", "-ar", "96000"]),
+    variant(
+      "เสียงอื่น: WebM Opus",
+      "opus.webm",
+      ["-c:a", "libopus", "-ar", "48000"],
+      ["-c:v", "libvpx-vp9", "-b:v", "2M", "-deadline", "realtime", "-cpu-used", "8"],
+    ),
+  ];
   return [
+    ...otherAudio,
     { name: "HD 1080p", file: hd },
     { name: "HD + เสียงเอฟเฟกต์", file: hd, sound: true },
     { name: "มีช่วงเงียบที่ถูกตัด", file: pauses },
