@@ -48,7 +48,9 @@ bun run guard:media      # = bun run scripts/media-guard.ts
 
 - ต้องมี dev server ที่ `http://localhost:8080` (หรือ `GUARD_APP_URL`) และ ffmpeg/ffprobe
 - สร้างคลิปทดสอบเองตอนรัน: HD, HD + เสียงเอฟเฟกต์, มีช่วงเงียบที่ถูกตัด, 4K หมุนด้วย metadata,
-  Spatial Audio (แทร็กเสียงหลักเล่นไม่ได้), เฟรมดำต้นคลิป, ส่งออกซ้ำ 3 รอบในหน้าเดิม แล้วอัปโหลด → ส่งออกผ่าน UI จริง
+  Spatial Audio (แทร็กเสียงหลักเล่นไม่ได้), เฟรมดำต้นคลิป, ส่งออกซ้ำ 3 รอบในหน้าเดิม,
+  คลิปที่เสียงไม่ใช่ AAC (PCM 48/96 kHz, MP3, AAC 22/96 kHz, WebM Opus) แล้วอัปโหลด → ส่งออกผ่าน UI จริง
+  (Chrome ของ Playwright บน Linux ไม่มีตัวเข้ารหัส AAC เอง จึงได้ทดสอบทางสำรอง WASM AAC ไปด้วย)
   ทั้งใน Chrome และ "Safari บน iPhone" จำลอง (ไม่มี WebCodecs AudioDecoder/AudioEncoder, decodeAudioData
   อ่านวิดีโอทั้งไฟล์ไม่ได้, หน่วยความจำ canvas รวมมีเพดานและไม่คืนจนกว่าจะย่อ canvas เป็น 0 —
   เกินแล้วขึ้น "Canvas has no frame")

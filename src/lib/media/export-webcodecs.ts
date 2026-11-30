@@ -24,6 +24,7 @@ import { brollWindows, createBrollTrack, type BrollTrack } from "./broll";
 import { createStickerLayer, type Sticker, type StickerLayer } from "./stickers";
 import { openFrameReader, probeVideo, type FrameReader } from "./frame-reader";
 import { copyAudioPackets, type CopiedAudio } from "./audio-passthrough";
+import { encodeAacFallback } from "./aac-fallback";
 import { loadSound, outputTimeOf, restoreAudioSession, type SoundClip } from "../sounds";
 import type { CaptionGroup, CaptionStyle } from "../captions";
 
@@ -673,8 +674,10 @@ export async function exportWebCodecsVideo(
     // ---- เสียง (ทำล่วงหน้าแบบ offline) ----
     const canEncodeAudio = typeof AudioEncoder !== "undefined" && typeof AudioData !== "undefined";
     const effects = options.sounds ?? [];
+    // Always mixed: even without AudioEncoder the mix can go through the WASM
+    // AAC encoder below.
     const audioBuffer =
-      canEncodeAudio || effects.length
+      typeof OfflineAudioContext !== "undefined"
         ? await renderAudio(sourceBlob, normalized, total, options, effects)
         : null;
     onProgress?.(0.1);
@@ -689,12 +692,22 @@ export async function exportWebCodecsVideo(
             "aac",
           )
         : null;
-    // No AAC encoder (older iPhone Safari, Firefox…): record the mix when
-    // there are sound effects, else copy the clip's own audio.
+    // No AAC encoder (older iPhone Safari, Firefox, some Chrome builds): encode
+    // the mix with the WASM AAC encoder. Copying the clip's own audio only works
+    // when that is already AAC; a PCM, MP3 or Opus clip came out silent.
     let copied: CopiedAudio | null = null;
     let soundsSkipped = false;
     let recordedMix = false;
-    if (!audioPick) {
+    let wasmAac = false;
+    if (!audioPick && audioBuffer) {
+      options.onStage?.("กำลังเตรียมเสียง…");
+      copied = await encodeAacFallback(audioBuffer);
+      options.onStage?.(null);
+      wasmAac = !!copied;
+    }
+    // Then record the mix when there are sound effects, else copy the clip's
+    // own audio.
+    if (!audioPick && !copied) {
       if (audioBuffer && effects.length) {
         options.onStage?.("ระบบกำลังบันทึกเสียงลงไฟล์ ใช้เวลาประมาณเท่าความยาวคลิป");
         copied = await recordMix(audioBuffer, total, (done) => onProgress?.(0.1 + done * 0.06));
@@ -1000,7 +1013,7 @@ export async function exportWebCodecsVideo(
       frames: frameIndex,
       expectedDuration: total,
       audioCodec: audioBuffer && audioPick ? audioPick.mux : (copied?.codec ?? "none"),
-      audioCopied: !!copied && !recordedMix,
+      audioCopied: !!copied && !recordedMix && !wasmAac,
       soundsSkipped,
       videoCodec: videoConfig.codec,
       renderMs: performance.now() - started,
