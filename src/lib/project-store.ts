@@ -1,4 +1,5 @@
 import type { Segment } from "./media/audio";
+import type { TemplateItem } from "./template-items";
 import type { CaptionStyle, Word } from "./captions";
 import type { SoundClip } from "./sounds";
 import type { SceneElement } from "./scenes";
@@ -33,6 +34,8 @@ export type SavedProject = {
   /** caption lines' own looks, by clip id */
   clipStyles?: Record<string, Partial<CaptionStyle>>;
   /** bilingual subtitles: translation per caption clip id */
+  /** template cards and labels (Podcast Cards…) */
+  templateItems?: TemplateItem[];
   subtitles?: {
     lang: string;
     lines: Record<string, { text: string; source: string }>;

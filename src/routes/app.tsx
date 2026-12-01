@@ -208,6 +208,10 @@ import {
   type VideoEdit,
 } from "@/lib/video-parts";
 import { AccountMenu } from "@/components/account/AccountMenu";
+import { TemplateItemsOverlay } from "@/components/editor/TemplateItemsOverlay";
+import { TemplateItemsPanel } from "@/components/editor/TemplateItemsPanel";
+import { type TemplateItem } from "@/lib/template-items";
+import { lookById, templateById, templateOf, templateTheme } from "@/lib/templates";
 import { safeLocalStorage } from "@/lib/safe-storage";
 
 export const Route = createFileRoute("/app")({
@@ -468,6 +472,8 @@ function Studio() {
   const [selectedCaption, setSelectedCaption] = useState<string | null>(null);
   // sound effects from the sound library, and the one selected on the timeline
   const [sounds, setSounds] = useState<SoundClip[]>([]);
+  /** cards and labels of a template (Podcast Cards…) */
+  const [templateItems, setTemplateItems] = useState<TemplateItem[]>([]);
   const [selectedSound, setSelectedSound] = useState<string | null>(null);
 
   const [segments, setSegments] = useState<Segment[]>([]);
@@ -476,6 +482,10 @@ function Studio() {
   const [lexRules, setLexRules] = useState<LexRule[]>([]);
   const [words, setWords] = useState<Word[]>([]);
   const [style, setStyle] = useState<CaptionStyle>(baseStyle);
+  const activeTemplate = templateOf(style);
+  const cardsTemplate = activeTemplate ? !!templateById(activeTemplate.template)?.cards : false;
+  const templateLookId = activeTemplate?.look ?? "butter";
+  const itemsTheme = useMemo(() => templateTheme(lookById(templateLookId)), [templateLookId]);
   const [tab, setTab] = useState<Tab>("tools");
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
@@ -1125,6 +1135,7 @@ function Studio() {
       sounds,
       clipStyles,
       subtitles,
+      templateItems,
     }),
     [
       file,
@@ -1147,6 +1158,7 @@ function Studio() {
       sounds,
       clipStyles,
       subtitles,
+      templateItems,
     ],
   );
 
@@ -1189,6 +1201,7 @@ function Studio() {
     restoredProjectRef.current = true;
     setSounds(p.sounds ?? []);
     setClipStyles(p.clipStyles ?? {});
+    setTemplateItems(p.templateItems ?? []);
     setSubtitles(
       p.subtitles && LANGUAGES.some((l) => l.code === p.subtitles?.lang)
         ? { lang: p.subtitles.lang as LangCode, lines: p.subtitles.lines ?? {} }
@@ -2368,6 +2381,8 @@ function Studio() {
         fps: exportFps,
         stickers,
         sounds,
+        templateItems,
+        templateTheme: itemsTheme,
       };
       const seconds = outputSegments.reduce((n, s) => n + (s.end - s.start), 0);
 
@@ -3905,8 +3920,41 @@ function Studio() {
                       : preset.fontFamily,
                 }));
                 toast.success(`ใช้สไตล์ ${preset.name}`);
+                const picked = templateOf(preset);
+                if (picked && templateById(picked.template)?.cards && !templateItems.length) {
+                  // a start: the opening title and the end card; big-word cards are added by the person
+                  const end = Math.max(0, (duration || 10) - 2.5);
+                  setTemplateItems([
+                    {
+                      id: "ti-title",
+                      kind: "title",
+                      start: 0,
+                      end: 2.8,
+                      text: "หัวข้อคลิป *สั้นๆ*",
+                    },
+                    {
+                      id: "ti-end",
+                      kind: "end",
+                      start: Math.round(end * 10) / 10,
+                      end: Math.round((end + 2.5) * 10) / 10,
+                      text: "ติดตามได้ที่ *OneRun*",
+                      foot: "กดติดตามเพื่อไม่พลาดคลิปใหม่",
+                    },
+                  ]);
+                }
               }}
             />
+          )}
+          {tab === "styles" && (cardsTemplate || templateItems.length > 0) && (
+            <div className="mt-4">
+              <TemplateItemsPanel
+                items={templateItems}
+                onChange={setTemplateItems}
+                now={() => clock.get()}
+                duration={duration}
+                onSeek={seekTo}
+              />
+            </div>
           )}
 
           {tab === "customize" && (
@@ -4321,6 +4369,13 @@ function Studio() {
                         scenes={scenes}
                         sceneElements={sceneElements}
                         time={t}
+                        height={frameHeight}
+                      />
+                      <TemplateItemsOverlay
+                        items={templateItems}
+                        theme={itemsTheme}
+                        time={t}
+                        width={frameWidth}
                         height={frameHeight}
                       />
                       {stickers.some((sticker) => sticker.kind !== "text") && (

@@ -1,4 +1,5 @@
 import { releaseCanvas } from "./release-canvas";
+import { loadTemplateFont, type TemplateItem, type TemplateTheme } from "../template-items";
 import type { Segment } from "./audio";
 import type { MotionElement, MotionScene } from "./motion";
 import { createBurnRenderer, ensureCaptionFonts, targetSize, type ExportResolution, type VideoTransitions } from "./burn-render";
@@ -94,6 +95,9 @@ export async function exportBurnedVideo(
     sceneElements?: MotionElement[];
     resolution?: ExportResolution;
     stickers?: Sticker[];
+    /** Template cards and labels, with their colours. */
+    templateItems?: TemplateItem[];
+    templateTheme?: TemplateTheme;
     /** Requested frame rate; real-time capture may still lower it. */
     fps?: number;
   } = {},
@@ -228,6 +232,9 @@ export async function exportBurnedVideo(
       await stickerLayer.prepare(options.stickers);
     }
 
+    if (options.templateItems?.length && options.templateTheme) {
+      await loadTemplateFont(options.templateTheme);
+    }
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
       captions: options.captions,
       smoothCuts: options.smoothCuts,
@@ -238,6 +245,8 @@ export async function exportBurnedVideo(
       brollTrack,
       stickers: options.stickers,
       stickerLayer: stickerLayer ?? undefined,
+      templateItems: options.templateItems,
+      templateTheme: options.templateTheme,
     });
 
 

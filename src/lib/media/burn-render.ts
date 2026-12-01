@@ -12,6 +12,7 @@ import {
   type MotionScene,
 } from "./motion";
 import { viralTextWindow } from "../scenes";
+import { drawTemplateItems, type TemplateItem, type TemplateTheme } from "../template-items";
 import { coverRect, sourceSize, type BrollTrack } from "./broll";
 import type { Sticker, StickerLayer } from "./stickers";
 import {
@@ -236,6 +237,9 @@ export type BurnRenderOptions = {
   transitions?: VideoTransitions | undefined;
   /** The kept parts in order, so the first and last can be told apart from cuts. */
   segments?: Segment[] | undefined;
+  /** Template cards and labels (Podcast Cards…), drawn over everything. */
+  templateItems?: TemplateItem[] | undefined;
+  templateTheme?: TemplateTheme | undefined;
 };
 
 export type VideoTransitions = {
@@ -833,6 +837,10 @@ export function createBurnRenderer(
     if (options.stickers?.length) options.stickerLayer?.draw(ctx, options.stickers, time, width, height);
     drawCaption(time);
     drawViralText(time);
+    // full-screen cards cover the picture and the captions, as in the preview
+    if (options.templateItems?.length && options.templateTheme) {
+      drawTemplateItems(ctx, width, height, options.templateItems, time, options.templateTheme);
+    }
   };
 
   return { paint };

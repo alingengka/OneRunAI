@@ -8,6 +8,7 @@
  * the video height (px / 19.2).
  */
 import { baseStyle, type CaptionStyle } from "./captions";
+import type { TemplateTheme } from "./template-items";
 
 export type TemplateLook = {
   id: string;
@@ -62,6 +63,8 @@ export type Template = {
   /** what it suits, shown under the name */
   use: string;
   build: (look: TemplateLook) => CaptionStyle;
+  /** has cards and labels (src/lib/template-items.ts), not only a caption look */
+  cards?: boolean;
 };
 
 const style =
@@ -75,6 +78,19 @@ const style =
   });
 
 export const templates: Template[] = [
+  {
+    id: "podcast",
+    name: "Podcast Cards",
+    use: "คุยหน้ากล้อง + การ์ดคำใหญ่เต็มจอ",
+    cards: true,
+    build: style("podcast", "Podcast Cards", (look) => ({
+      size: 4,
+      posY: 75,
+      animation: "pop",
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
   {
     id: "vlog",
     name: "Vlog Minimal",
@@ -185,4 +201,15 @@ export function templateOf(
   const match = /^tpl-([a-z]+)-([a-z-]+)$/.exec(style.id);
   if (!match || !templateById(match[1]!)) return null;
   return { template: match[1]!, look: match[2]! };
+}
+
+/** Colours and font of the cards and labels, from a colour set. */
+export function templateTheme(look: TemplateLook): TemplateTheme {
+  return {
+    accent: look.accent,
+    ink: look.ink,
+    light: "#ECEBE7",
+    dark: look.id === "navy-pink" ? "#0F1B3D" : "#121212",
+    font: PB,
+  };
 }

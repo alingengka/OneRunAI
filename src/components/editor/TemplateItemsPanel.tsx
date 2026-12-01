@@ -1,0 +1,197 @@
+/**
+ * Add and edit the cards and labels of a template (Podcast Cards): a big-word
+ * card, the opening title, a name label and the end card.
+ */
+import { Plus, Trash2, Crosshair } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  ITEM_DURATION,
+  ITEM_LABELS,
+  newItemId,
+  type CardTone,
+  type TemplateItem,
+  type TemplateItemKind,
+} from "@/lib/template-items";
+import { cn } from "@/lib/utils";
+
+type Props = {
+  items: TemplateItem[];
+  onChange: (items: TemplateItem[]) => void;
+  /** current playhead, seconds */
+  now: () => number;
+  duration: number;
+  onSeek: (time: number) => void;
+};
+
+const TONES: { value: CardTone; label: string }[] = [
+  { value: "light", label: "ขาว" },
+  { value: "dark", label: "เข้ม" },
+  { value: "accent", label: "สีเน้น" },
+];
+
+const ADD: TemplateItemKind[] = ["card", "title", "name", "end"];
+
+const round = (v: number) => Math.round(v * 10) / 10;
+
+function fresh(kind: TemplateItemKind, now: number, duration: number): TemplateItem {
+  const length = ITEM_DURATION[kind];
+  const start =
+    kind === "title" ? 0 : kind === "end" ? Math.max(0, duration - length) : Math.max(0, now);
+  const base = { id: newItemId(), kind, start: round(start), end: round(start + length) };
+  switch (kind) {
+    case "card":
+      return { ...base, text: "*คำสำคัญ*", tone: "light" };
+    case "title":
+      return { ...base, text: "หัวข้อคลิป *สั้นๆ*", small: "" };
+    case "name":
+      return { ...base, text: "ชื่อคนพูด", small: "ตำแหน่ง / เพจ" };
+    case "end":
+      return { ...base, text: "ติดตามได้ที่ *OneRun*", foot: "กดติดตามเพื่อไม่พลาดคลิปใหม่" };
+  }
+}
+
+export function TemplateItemsPanel({ items, onChange, now, duration, onSeek }: Props) {
+  const update = (id: string, patch: Partial<TemplateItem>) =>
+    onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  const sorted = [...items].sort((a, b) => a.start - b.start);
+
+  return (
+    <section className="space-y-3 rounded-md border border-border bg-secondary/30 p-3">
+      <div>
+        <p className="text-sm font-semibold">การ์ดและป้าย</p>
+        <p className="text-xs text-muted-foreground">
+          การ์ดคำใหญ่จะเพิ่มตรงเวลาที่หยุดคลิปไว้ · ใส่ *คำ* เพื่อให้เป็นสีเน้น
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {ADD.map((kind) => (
+          <Button
+            key={kind}
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => onChange([...items, fresh(kind, now(), duration)])}
+          >
+            <Plus /> {ITEM_LABELS[kind]}
+          </Button>
+        ))}
+      </div>
+
+      {sorted.map((item) => (
+        <article key={item.id} className="space-y-2 rounded-md border border-border bg-card p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold">{ITEM_LABELS[item.kind]}</span>
+            <div className="flex gap-1">
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7"
+                aria-label="ไปที่เวลานี้"
+                onClick={() => onSeek(item.start + 0.05)}
+              >
+                <Crosshair />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7"
+                aria-label={`ลบ${ITEM_LABELS[item.kind]}`}
+                onClick={() => onChange(items.filter((i) => i.id !== item.id))}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          </div>
+
+          {(item.kind === "card" || item.kind === "title") && (
+            <Input
+              value={item.small ?? ""}
+              placeholder="บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
+              onChange={(e) => update(item.id, { small: e.target.value })}
+              className="h-8 text-xs"
+            />
+          )}
+          <Input
+            value={item.text}
+            placeholder={item.kind === "name" ? "ชื่อ" : "ข้อความหลัก"}
+            onChange={(e) => update(item.id, { text: e.target.value })}
+            className="h-9 text-sm font-semibold"
+          />
+          {item.kind === "name" && (
+            <Input
+              value={item.small ?? ""}
+              placeholder="บรรทัดใต้ชื่อ (ไม่ใส่ก็ได้)"
+              onChange={(e) => update(item.id, { small: e.target.value })}
+              className="h-8 text-xs"
+            />
+          )}
+          {(item.kind === "card" || item.kind === "end") && (
+            <Input
+              value={item.foot ?? ""}
+              placeholder="บรรทัดเล็กด้านล่าง (ไม่ใส่ก็ได้)"
+              onChange={(e) => update(item.id, { foot: e.target.value })}
+              className="h-8 text-xs"
+            />
+          )}
+
+          {item.kind === "card" && (
+            <div className="flex gap-1" role="radiogroup" aria-label="สีพื้นการ์ด">
+              {TONES.map((tone) => (
+                <button
+                  key={tone.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={(item.tone ?? "light") === tone.value}
+                  onClick={() => update(item.id, { tone: tone.value })}
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-xs",
+                    (item.tone ?? "light") === tone.value
+                      ? "border-primary bg-primary/10"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {tone.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <label className="space-y-1">
+              <span className="text-muted-foreground">เริ่ม (วินาที)</span>
+              <Input
+                type="number"
+                step={0.1}
+                min={0}
+                value={item.start}
+                onChange={(e) => {
+                  const start = Math.max(0, Number(e.target.value) || 0);
+                  update(item.id, { start, end: round(start + (item.end - item.start)) });
+                }}
+                className="h-8"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-muted-foreground">ยาว (วินาที)</span>
+              <Input
+                type="number"
+                step={0.1}
+                min={0.3}
+                value={round(item.end - item.start)}
+                onChange={(e) =>
+                  update(item.id, {
+                    end: round(item.start + Math.max(0.3, Number(e.target.value) || 0.3)),
+                  })
+                }
+                className="h-8"
+              />
+            </label>
+          </div>
+        </article>
+      ))}
+    </section>
+  );
+}

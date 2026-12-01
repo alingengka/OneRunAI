@@ -10,6 +10,7 @@
  * AudioEncoder จากนั้นรวม video+audio เป็นไฟล์ .mp4 เดียวด้วย mp4-muxer
  */
 import { releaseCanvas } from "./release-canvas";
+import { loadTemplateFont, type TemplateItem, type TemplateTheme } from "../template-items";
 import { Muxer, ArrayBufferTarget } from "mp4-muxer";
 import { decodeAudioFromFile, type Segment } from "./audio";
 import type { MotionElement, MotionScene } from "./motion";
@@ -496,6 +497,9 @@ export async function exportWebCodecsVideo(
     stickers?: Sticker[];
     /** Output frame rate; defaults to 30. */
     fps?: number;
+    /** Template cards and labels, with their colours. */
+    templateItems?: TemplateItem[];
+    templateTheme?: TemplateTheme;
     /** Sound effects from the sound library. */
     sounds?: SoundClip[];
     /**
@@ -650,6 +654,9 @@ export async function exportWebCodecsVideo(
       await stickerLayer.prepare(options.stickers);
     }
 
+    if (options.templateItems?.length && options.templateTheme) {
+      await loadTemplateFont(options.templateTheme);
+    }
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
       captions: options.captions,
       smoothCuts: options.smoothCuts,
@@ -660,6 +667,8 @@ export async function exportWebCodecsVideo(
       brollTrack,
       stickers: options.stickers,
       stickerLayer: stickerLayer ?? undefined,
+      templateItems: options.templateItems,
+      templateTheme: options.templateTheme,
     });
 
     // ไม่ต้องลด fps ตามความสามารถเครื่องอีกแล้ว เพราะไม่ได้อัดตามเวลาจริง
