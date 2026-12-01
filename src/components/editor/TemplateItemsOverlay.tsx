@@ -13,6 +13,9 @@ import {
   hasChrome,
   isMovable,
   itemOffset,
+  lineKeys,
+  placedLineBounds,
+  type LineKey,
   loadTemplateImages,
   itemsAt,
   loadTemplateFont,
@@ -52,6 +55,8 @@ type Drag = {
   cy: number;
   orig: Patch;
   patch: Patch;
+  /** one line of a card (moved on its own), or the whole label */
+  line?: LineKey | undefined;
 };
 
 /** Corner handle size and tap slop, CSS pixels. */
@@ -81,16 +86,24 @@ export function TemplateItemsOverlay({
     onSelect?.(id);
   };
   const [drag, setDrag] = useState<Drag | null>(null);
+  /** the line of the selected card that is picked (null = the whole label) */
+  const [selLine, setSelLine] = useState<LineKey | null>(null);
   const editable = !!onChange && !!interactive;
   const shown = drag
-    ? items.map((item) => (item.id === drag.id ? { ...item, ...drag.patch } : item))
+    ? items.map((item) =>
+        item.id !== drag.id
+          ? item
+          : drag.line
+            ? { ...item, parts: { ...item.parts, [drag.line]: drag.patch } }
+            : { ...item, ...drag.patch },
+      )
     : items;
   const chrome = hasChrome(theme);
   const visible = chrome || itemsAt(shown, time).length > 0 || !!stack?.line;
 
   // the window listeners read the latest values through this
-  const live = useRef({ shown, items, time, theme, selected, drag, onChange });
-  live.current = { shown, items, time, theme, selected, drag, onChange };
+  const live = useRef({ shown, items, time, theme, selected, drag, onChange, selLine });
+  live.current = { shown, items, time, theme, selected, drag, onChange, selLine };
 
   useEffect(() => {
     let alive = true;
@@ -141,13 +154,20 @@ export function TemplateItemsOverlay({
       const { shown, time, theme, selected } = live.current;
       const { width: w, height: h } = p.canvas;
       const onScreen = itemsAt(shown, time).filter((item) => isMovable(item, theme));
-      const start = (item: TemplateItem, mode: Drag["mode"]) => {
-        const box = placedBounds(item, w, h, theme);
+      const boxOf = (item: TemplateItem, line: LineKey | null | undefined) =>
+        line ? placedLineBounds(item, line, w, h, theme) : placedBounds(item, w, h, theme);
+      const start = (item: TemplateItem, mode: Drag["mode"], line?: LineKey) => {
+        const box = boxOf(item, line);
         if (!box) return false;
         // from where it is now, also when it was moved off the face by itself
-        const orig = itemOffset(item, w, h, theme);
+        const part = line ? item.parts?.[line] : undefined;
+        const orig = line
+          ? { dx: part?.dx ?? 0, dy: part?.dy ?? 0, scale: part?.scale ?? 1 }
+          : itemOffset(item, w, h, theme);
         if (item.id !== live.current.selected) select.current(item.id);
+        setSelLine(line ?? null);
         setDrag({
+          line,
           id: item.id,
           mode,
           x: p.x,
@@ -165,18 +185,34 @@ export function TemplateItemsOverlay({
       // the corner handle of the selected label
       const current = onScreen.find((item) => item.id === selected);
       if (current) {
-        const box = placedBounds(current, w, h, theme);
+        const line = live.current.selLine ?? undefined;
+        const box = boxOf(current, line);
         const pad = FRAME_PAD * p.k;
         if (
           box &&
           Math.hypot(p.x - (box.x + box.w + pad), p.y - (box.y + box.h + pad)) <= HANDLE * p.k &&
-          start(current, "scale")
+          start(current, "scale", line)
         )
           return;
       }
       // the top-most label under the finger (drawn last = on top)
       const pad = SLOP * p.k;
+      const hit = (box: { x: number; y: number; w: number; h: number } | null) =>
+        !!box &&
+        p.x >= box.x - pad &&
+        p.x <= box.x + box.w + pad &&
+        p.y >= box.y - pad &&
+        p.y <= box.y + box.h + pad;
       for (const item of [...onScreen].reverse()) {
+        // a card's lines are picked one by one
+        const lines = lineKeys(item, theme);
+        if (lines.length) {
+          const line = [...lines]
+            .reverse()
+            .find((key) => hit(placedLineBounds(item, key, w, h, theme)));
+          if (line && start(item, "move", line)) return;
+          continue;
+        }
         const box = placedBounds(item, w, h, theme);
         if (
           box &&
@@ -189,6 +225,7 @@ export function TemplateItemsOverlay({
           return;
       }
       if (live.current.selected) select.current(null);
+      setSelLine(null);
     };
     const move = (e: PointerEvent) => {
       const d = live.current.drag;
@@ -215,11 +252,14 @@ export function TemplateItemsOverlay({
       const round = (v: number) => Math.round(v * 1000) / 1000;
       const { dx, dy, scale } = d.patch;
       if (dx !== d.orig.dx || dy !== d.orig.dy || scale !== d.orig.scale) {
+        const done = { dx: round(dx), dy: round(dy), scale: round(scale) };
         onChange?.(
           items.map((item) =>
-            item.id === d.id
-              ? { ...item, dx: round(dx), dy: round(dy), scale: round(scale) }
-              : item,
+            item.id !== d.id
+              ? item
+              : d.line
+                ? { ...item, parts: { ...item.parts, [d.line]: done } }
+                : { ...item, ...done },
           ),
         );
       }
@@ -264,7 +304,13 @@ export function TemplateItemsOverlay({
     drawTemplateItems(ctx, w, h, shown, time, theme);
     // the selected label: a dashed frame and the resize handle
     const picked = editable ? itemsAt(shown, time).find((item) => item.id === selected) : null;
-    const box = picked && isMovable(picked, theme) ? placedBounds(picked, w, h, theme) : null;
+    const line = picked && selLine && lineKeys(picked, theme).includes(selLine) ? selLine : null;
+    const box =
+      picked && isMovable(picked, theme)
+        ? line
+          ? placedLineBounds(picked, line, w, h, theme)
+          : placedBounds(picked, w, h, theme)
+        : null;
     if (box) {
       const pad = FRAME_PAD * dpr;
       ctx.save();
@@ -288,7 +334,7 @@ export function TemplateItemsOverlay({
       ctx.stroke();
       ctx.restore();
     }
-  }, [shown, theme, time, width, height, fontReady, stack, editable, selected]);
+  }, [shown, theme, time, width, height, fontReady, stack, editable, selected, selLine]);
 
   if (!items.length && !stack && !chrome) return null;
   return (

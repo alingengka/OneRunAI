@@ -341,7 +341,10 @@ export function TemplateItemsPanel({
                   }
                 />
               </Button>
-              {(item.dx !== undefined || item.dy !== undefined || (item.scale ?? 1) !== 1) && (
+              {(item.dx !== undefined ||
+                item.dy !== undefined ||
+                (item.scale ?? 1) !== 1 ||
+                !!item.parts) && (
                 <Button
                   type="button"
                   size="icon"

@@ -29,6 +29,43 @@ export type TemplateItemKind =
   | "place"
   | "step"
   | "review";
+/** The lines of a card or keyword label that can be moved on their own. */
+export type LineKey = "small" | "text" | "foot";
+export type LineOffset = {
+  dx?: number | undefined;
+  dy?: number | undefined;
+  scale?: number | undefined;
+};
+
+/** While measuring one line: draw only it, where it naturally sits. */
+let onlyLine: LineKey | null = null;
+let natural = false;
+
+/** Draws one line of a card, moved and scaled about its own centre if the person moved it. */
+function partLine(
+  ctx: CanvasRenderingContext2D,
+  item: TemplateItem,
+  key: LineKey,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  draw: () => void,
+) {
+  if (onlyLine && onlyLine !== key) return;
+  const o = natural ? undefined : item.parts?.[key];
+  if (!o || (!o.dx && !o.dy && (o.scale ?? 1) === 1)) {
+    draw();
+    return;
+  }
+  ctx.save();
+  ctx.translate(cx + (o.dx ?? 0) * w, cy + (o.dy ?? 0) * h);
+  ctx.scale(o.scale ?? 1, o.scale ?? 1);
+  ctx.translate(-cx, -cy);
+  draw();
+  ctx.restore();
+}
+
 export type ItemColors = {
   /** main text */
   text?: string | undefined;
@@ -86,6 +123,8 @@ export type TemplateItem = {
   deco?: "sun" | "bow" | undefined;
   /** colours picked by hand; unset = the template's own */
   colors?: ItemColors | undefined;
+  /** lines of a card moved one by one (small line, big line, bottom line) */
+  parts?: Partial<Record<LineKey, LineOffset>> | undefined;
   /** moved by hand on the preview: offset as a fraction of the frame, and size */
   dx?: number | undefined;
   dy?: number | undefined;
@@ -415,16 +454,28 @@ function drawCard(
   const t = explain ? 1 : easeOut((time - item.start) / 0.35);
   ctx.save();
   ctx.globalAlpha = 0.35 + 0.65 * t;
-  y += drawLines(ctx, theme.font, item.small ?? "", w / 2, y, small) + gapTop;
+  const smallH = blockHeight(ctx, theme.font, item.small ?? "", small);
+  const smallY = y;
+  partLine(ctx, item, "small", w / 2, smallY + smallH / 2, w, h, () =>
+    drawLines(ctx, theme.font, item.small ?? "", w / 2, smallY, small),
+  );
+  y += smallH + gapTop;
   const bigH = blockHeight(ctx, theme.font, item.text, big);
   const scale = 0.86 + 0.14 * t;
-  ctx.save();
-  ctx.translate(w / 2, y + bigH / 2);
-  ctx.scale(scale, scale);
-  drawLines(ctx, theme.font, item.text, 0, -bigH / 2, big);
-  ctx.restore();
+  const bigY = y;
+  partLine(ctx, item, "text", w / 2, bigY + bigH / 2, w, h, () => {
+    ctx.save();
+    ctx.translate(w / 2, bigY + bigH / 2);
+    ctx.scale(scale, scale);
+    drawLines(ctx, theme.font, item.text, 0, -bigH / 2, big);
+    ctx.restore();
+  });
   y += bigH + gapFoot;
-  drawLines(ctx, theme.font, item.foot ?? "", w / 2, y, foot);
+  const footH = blockHeight(ctx, theme.font, item.foot ?? "", foot);
+  const footY = y;
+  partLine(ctx, item, "foot", w / 2, footY + footH / 2, w, h, () =>
+    drawLines(ctx, theme.font, item.foot ?? "", w / 2, footY, foot),
+  );
   ctx.restore();
 }
 
@@ -719,27 +770,37 @@ function drawMix(
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  const keys: LineKey[] = [
+    ...(item.small ? (["small"] as const) : []),
+    "text",
+    ...(item.foot ? (["foot"] as const) : []),
+  ];
   lines.forEach((line, i) => {
     const t = easeOut((time - item.start - line.delay) / 0.24);
     const lineH = heights[i]!;
-    if (t > 0) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(t, outT);
-      ctx.font = line.font;
-      let size = line.size;
-      while (ctx.measureText(line.text).width > boxW && size > line.size * 0.5) {
-        size *= 0.93;
-        ctx.font = line.font.replace(/[\d.]+px/, `${size}px`);
+    const key = keys[i] ?? "text";
+    const lineY = y;
+    partLine(ctx, item, key, cx, lineY + lineH / 2, w, h, () => {
+      const y = lineY;
+      if (t > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(t, outT);
+        ctx.font = line.font;
+        let size = line.size;
+        while (ctx.measureText(line.text).width > boxW && size > line.size * 0.5) {
+          size *= 0.93;
+          ctx.font = line.font.replace(/[\d.]+px/, `${size}px`);
+        }
+        ctx.translate(cx - (1 - t) * w * 0.13, y + lineH / 2);
+        ctx.scale(1 + (1 - t) * 0.25, 1);
+        ctx.shadowColor = line.glow ? theme.accent : "rgba(0,0,0,0.22)";
+        ctx.shadowBlur = line.glow ? h * 0.018 : h * 0.008;
+        ctx.shadowOffsetY = line.glow ? 0 : h * 0.002;
+        ctx.fillStyle = line.color;
+        ctx.fillText(line.text, 0, 0);
+        ctx.restore();
       }
-      ctx.translate(cx - (1 - t) * w * 0.13, y + lineH / 2);
-      ctx.scale(1 + (1 - t) * 0.25, 1);
-      ctx.shadowColor = line.glow ? theme.accent : "rgba(0,0,0,0.22)";
-      ctx.shadowBlur = line.glow ? h * 0.018 : h * 0.008;
-      ctx.shadowOffsetY = line.glow ? 0 : h * 0.002;
-      ctx.fillStyle = line.color;
-      ctx.fillText(line.text, 0, 0);
-      ctx.restore();
-    }
+    });
     y += lineH;
   });
   ctx.restore();
@@ -1902,10 +1963,14 @@ export function itemBounds(
   w: number,
   h: number,
   theme: TemplateTheme,
+  line?: LineKey,
 ): Box | null {
-  const { dx: _dx, dy: _dy, scale: _scale, ...shape } = item;
+  const { dx: _dx, dy: _dy, scale: _scale, ...rest } = item;
+  // one line: where it naturally sits, whatever was moved
+  const { parts: _parts, ...withoutParts } = rest;
+  const shape = line ? withoutParts : rest;
   const { face: _face, avoid: _avoid, ...look } = theme;
-  const key = JSON.stringify([shape, w, h, look]);
+  const key = JSON.stringify([shape, w, h, look, line ?? ""]);
   if (boundsCache.has(key)) return boundsCache.get(key)!;
   const k = Math.min(1, 320 / h);
   const cw = Math.max(1, Math.round(w * k));
@@ -1915,10 +1980,14 @@ export function itemBounds(
   if (!ctx) return null;
   ctx.scale(k, k);
   cardPart = isFullCard(item, theme) ? "text" : "all";
+  onlyLine = line ?? null;
+  natural = !!line;
   try {
     drawItemShape(ctx, w, h, shape, theme, settledTime(item));
   } finally {
     cardPart = "all";
+    onlyLine = null;
+    natural = false;
   }
   const data = ctx.getImageData(0, 0, cw, ch).data;
   let x0 = cw;
@@ -1939,6 +2008,38 @@ export function itemBounds(
   if (boundsCache.size > 300) boundsCache.clear();
   boundsCache.set(key, box);
   return box;
+}
+
+/** The lines of an item that can be picked one by one (cards and keyword labels). */
+export function lineKeys(item: TemplateItem, theme: TemplateTheme): LineKey[] {
+  const multi =
+    item.kind === "mix" ||
+    (isFullCard(item, theme) &&
+      (item.kind === "card" || item.kind === "end" || theme.variant === "editorial"));
+  if (!multi) return [];
+  return [
+    ...(item.small?.trim() ? (["small"] as const) : []),
+    "text",
+    ...(item.foot?.trim() ? (["foot"] as const) : []),
+  ];
+}
+
+/** One line's box on screen: its own move and size, then the item's move. */
+export function placedLineBounds(
+  item: TemplateItem,
+  line: LineKey,
+  w: number,
+  h: number,
+  theme: TemplateTheme,
+): Box | null {
+  const b = itemBounds(item, w, h, theme, line);
+  if (!b) return null;
+  const o = item.parts?.[line] ?? {};
+  const s = o.scale ?? 1;
+  const whole = itemOffset(item, w, h, theme);
+  const cx = b.x + b.w / 2 + (o.dx ?? 0) * w + whole.dx * w;
+  const cy = b.y + b.h / 2 + (o.dy ?? 0) * h + whole.dy * h;
+  return { x: cx - (b.w * s) / 2, y: cy - (b.h * s) / 2, w: b.w * s, h: b.h * s };
 }
 
 /** The item's box on screen after it was moved and resized. */
@@ -2634,51 +2735,68 @@ function drawEditorialCard(
   ctx.textAlign = "center";
   const start = 0.3;
   if (item.small) {
-    ctx.globalAlpha = clamp01((local - start) / 0.3);
-    ctx.font = `800 ${46 * u}px 'Inter', ${theme.font}`;
-    ctx.fillStyle = fg;
-    ctx.fillText(item.small.replace(/\*/g, "").toUpperCase(), w / 2, y + 23 * u, maxW);
+    const sy = y;
+    partLine(ctx, item, "small", w / 2, sy + 23 * u, w, h, () => {
+      ctx.save();
+      ctx.globalAlpha *= clamp01((local - start) / 0.3);
+      ctx.font = `800 ${46 * u}px 'Inter', ${theme.font}`;
+      ctx.fillStyle = fg;
+      ctx.fillText(item.small!.replace(/\*/g, "").toUpperCase(), w / 2, sy + 23 * u, maxW);
+      ctx.restore();
+    });
     y += smallH;
   }
   let n = 0;
-  for (const line of lines) {
-    const widths = line.map((wd) => {
-      ctx.font = `${wd.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
-      return ctx.measureText(wd.text).width;
-    });
-    const total = widths.reduce((a, b) => a + b, 0) + (line.length - 1) * size * 0.25;
-    let x = w / 2 - total / 2;
-    line.forEach((wd, i) => {
-      const t = clamp01((local - start - 0.08 - n * 0.12) / 0.38);
-      n++;
-      ctx.font = `${wd.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
-      ctx.textAlign = "left";
-      ctx.globalAlpha = 0.12 + 0.88 * t;
-      if (t < 1) {
-        // soft blur: a few offset copies while it comes in
-        ctx.globalAlpha = 0.12 + 0.5 * t;
-        for (const off of [-1, 1]) {
-          ctx.fillStyle = fg;
-          ctx.fillText(wd.text, x + off * (1 - t) * 10 * u, y + lineH / 2 + (1 - t) * size * 0.3);
+  const bigTop = y;
+  const drawBig = () => {
+    let y = bigTop;
+    for (const line of lines) {
+      const widths = line.map((wd) => {
+        ctx.font = `${wd.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
+        return ctx.measureText(wd.text).width;
+      });
+      const total = widths.reduce((a, b) => a + b, 0) + (line.length - 1) * size * 0.25;
+      let x = w / 2 - total / 2;
+      line.forEach((wd, i) => {
+        const t = clamp01((local - start - 0.08 - n * 0.12) / 0.38);
+        n++;
+        ctx.font = `${wd.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
+        ctx.textAlign = "left";
+        ctx.globalAlpha = 0.12 + 0.88 * t;
+        if (t < 1) {
+          // soft blur: a few offset copies while it comes in
+          ctx.globalAlpha = 0.12 + 0.5 * t;
+          for (const off of [-1, 1]) {
+            ctx.fillStyle = fg;
+            ctx.fillText(wd.text, x + off * (1 - t) * 10 * u, y + lineH / 2 + (1 - t) * size * 0.3);
+          }
+          ctx.globalAlpha = t;
         }
-        ctx.globalAlpha = t;
-      }
-      ctx.fillStyle = fg;
-      ctx.fillText(wd.text, x, y + lineH / 2 + (1 - easeOut(t)) * size * 0.3);
-      // a hairline stroke thickens the thin serif, as in Edit Center
-      ctx.lineWidth = size * 0.018;
-      ctx.strokeStyle = fg;
-      ctx.strokeText(wd.text, x, y + lineH / 2 + (1 - easeOut(t)) * size * 0.3);
-      x += widths[i]! + size * 0.25;
-    });
-    y += lineH;
-  }
+        ctx.fillStyle = fg;
+        ctx.fillText(wd.text, x, y + lineH / 2 + (1 - easeOut(t)) * size * 0.3);
+        // a hairline stroke thickens the thin serif, as in Edit Center
+        ctx.lineWidth = size * 0.018;
+        ctx.strokeStyle = fg;
+        ctx.strokeText(wd.text, x, y + lineH / 2 + (1 - easeOut(t)) * size * 0.3);
+        x += widths[i]! + size * 0.25;
+      });
+      y += lineH;
+    }
+  };
+  ctx.save();
+  partLine(ctx, item, "text", w / 2, bigTop + (lines.length * lineH) / 2, w, h, drawBig);
+  ctx.restore();
+  n = words.length;
+  y = bigTop + lines.length * lineH;
   if (item.foot) {
-    ctx.globalAlpha = clamp01((local - start - 0.1 - n * 0.12) / 0.3);
-    ctx.textAlign = "center";
-    ctx.font = `800 ${64 * u}px 'Inter', ${theme.font}`;
-    ctx.fillStyle = fg;
-    ctx.fillText(item.foot.replace(/\*/g, "").toUpperCase(), w / 2, y + 40 * u + 32 * u, maxW);
+    const fy = y + 40 * u + 32 * u;
+    partLine(ctx, item, "foot", w / 2, fy, w, h, () => {
+      ctx.globalAlpha = clamp01((local - start - 0.1 - n * 0.12) / 0.3);
+      ctx.textAlign = "center";
+      ctx.font = `800 ${64 * u}px 'Inter', ${theme.font}`;
+      ctx.fillStyle = fg;
+      ctx.fillText(item.foot!.replace(/\*/g, "").toUpperCase(), w / 2, fy, maxW);
+    });
   }
   ctx.restore();
 }
