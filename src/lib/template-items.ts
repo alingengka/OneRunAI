@@ -38,6 +38,21 @@ export type ItemColors = {
   fill?: string | undefined;
 };
 
+/**
+ * Full-screen cards draw their background and their words in two passes when
+ * the words were moved: the background stays full screen, the words move.
+ */
+let cardPart: "all" | "bg" | "text" = "all";
+
+/** Drawn as a full-screen card (its words can still be moved and resized). */
+export function isFullCard(item: TemplateItem, theme: TemplateTheme): boolean {
+  if (theme.variant === "editorial")
+    return item.kind === "card" || item.kind === "title" || item.kind === "end";
+  if (item.kind === "card") return true;
+  if (item.kind === "end") return theme.variant !== "diary" && !TEXT_LOOKS.has(theme.variant ?? "");
+  return false;
+}
+
 /** The colours of the item being drawn (set by drawItem). */
 let paint: ItemColors = {};
 const T = (fallback: string) => paint.text || fallback;
@@ -355,8 +370,11 @@ function drawCard(
   const bg = F(tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent);
   const fg = T(tone === "dark" ? "#FFFFFF" : theme.ink);
   const explain = theme.variant === "explain";
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
+  if (cardPart !== "text") {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (cardPart === "bg") return;
   const accent: LineStyle["accent"] =
     tone === "dark"
       ? { color: theme.accent }
@@ -1852,11 +1870,8 @@ export type Box = { x: number; y: number; w: number; h: number };
 
 /** Can be dragged and resized: everything but the full-screen cards. */
 export function isMovable(item: TemplateItem, theme: TemplateTheme): boolean {
-  if (item.kind === "card" || item.kind === "tier" || item.kind === "screen") return false;
-  if (item.kind === "end") return theme.variant === "diary" || TEXT_LOOKS.has(theme.variant ?? "");
-  // Editorial Blue: the title is a full-screen card too
-  if (item.kind === "title") return theme.variant !== "editorial";
-  return true;
+  // full-screen cards: their words move, the card stays (see drawItem)
+  return item.kind !== "tier" && item.kind !== "screen";
 }
 
 const boundsCache = new Map<string, Box | null>();
@@ -1899,7 +1914,12 @@ export function itemBounds(
   const ctx = canvas?.getContext("2d") as CanvasRenderingContext2D | null | undefined;
   if (!ctx) return null;
   ctx.scale(k, k);
-  drawItemShape(ctx, w, h, shape, theme, settledTime(item));
+  cardPart = isFullCard(item, theme) ? "text" : "all";
+  try {
+    drawItemShape(ctx, w, h, shape, theme, settledTime(item));
+  } finally {
+    cardPart = "all";
+  }
   const data = ctx.getImageData(0, 0, cw, ch).data;
   let x0 = cw;
   let y0 = ch;
@@ -1951,7 +1971,7 @@ export function itemOffset(
   if (item.dx !== undefined || item.dy !== undefined)
     return { dx: item.dx ?? 0, dy: item.dy ?? 0, scale };
   const face = theme.face;
-  if (!face || !isMovable(item, theme)) return { dx: 0, dy: 0, scale };
+  if (!face || !isMovable(item, theme) || isFullCard(item, theme)) return { dx: 0, dy: 0, scale };
   const b = itemBounds(item, w, h, theme);
   if (!b) return { dx: 0, dy: 0, scale };
   const m = 0.02 * h;
@@ -2002,6 +2022,26 @@ function drawItem(
   const off = itemOffset(item, w, h, theme);
   const moved = off.dx !== 0 || off.dy !== 0 || off.scale !== 1;
   const fullScreen = item.kind === "rank" && time < item.start + RANK_CARD;
+  const card = moved && isFullCard(item, theme);
+  if (card) {
+    // the card itself, where it always is; then its words, moved
+    paint = item.colors ?? {};
+    cardPart = "bg";
+    try {
+      drawItemShape(
+        ctx,
+        w,
+        h,
+        item,
+        item.colors?.accent ? { ...theme, accent: item.colors.accent } : theme,
+        time,
+      );
+    } finally {
+      paint = {};
+      cardPart = "all";
+    }
+    cardPart = "text";
+  }
   if (moved && !fullScreen && isMovable(item, theme)) {
     const b = itemBounds(item, w, h, theme);
     if (b) {
@@ -2019,6 +2059,7 @@ function drawItem(
     drawItemShape(ctx, w, h, item, own, time);
   } finally {
     paint = {};
+    cardPart = "all";
   }
   ctx.restore();
 }
@@ -2530,13 +2571,21 @@ function drawEditorialCard(
   // wipe: lead panel, then the card, both from the left
   const wipe = (t: number) => easeOut(t) * w;
   ctx.save();
-  ctx.fillStyle = lead;
-  ctx.fillRect(0, 0, wipe(local / 0.32), h);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, wipe((local - 0.11) / 0.32), h);
+  if (cardPart !== "text") {
+    ctx.fillStyle = lead;
+    ctx.fillRect(0, 0, wipe(local / 0.32), h);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, wipe((local - 0.11) / 0.32), h);
+  }
+  if (cardPart === "bg") {
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   ctx.rect(0, 0, wipe((local - 0.11) / 0.32), h);
-  ctx.clip();
+  // the words show once the card has wiped in (a moved text is revealed with it)
+  if (cardPart === "all") ctx.clip();
+  else if (local < 0.43) ctx.globalAlpha *= clamp01((local - 0.11) / 0.32);
   const maxW = 920 * u;
   const words = parseAccent(item.text).flatMap((run) =>
     run.text

@@ -268,6 +268,10 @@ export function TemplateItemsOverlay({
     if (box) {
       const pad = FRAME_PAD * dpr;
       ctx.save();
+      // a dark line under the white dashes, so the frame shows on white cards too
+      ctx.strokeStyle = "rgba(17,17,17,0.7)";
+      ctx.lineWidth = 2.5 * dpr;
+      ctx.strokeRect(box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2);
       ctx.strokeStyle = "#FFFFFF";
       ctx.lineWidth = 1.5 * dpr;
       ctx.setLineDash([6 * dpr, 4 * dpr]);
