@@ -2,7 +2,7 @@
  * Add and edit the cards and labels of a template (Podcast Cards): a big-word
  * card, the opening title, a name label and the end card.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Crosshair, Loader2, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,8 @@ type Props = {
   onSuggest?: (() => Promise<void>) | undefined;
   /** add buttons, by template */
   kinds: TemplateItemKind[];
+  /** the card picked on the timeline: highlighted and scrolled into view */
+  selectedId?: string | null | undefined;
 };
 
 const TONES: { value: CardTone; label: string }[] = [
@@ -128,8 +130,13 @@ export function TemplateItemsPanel({
   onSeek,
   onSuggest,
   kinds,
+  selectedId,
 }: Props) {
   const [thinking, setThinking] = useState(false);
+  const picked = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (selectedId) picked.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selectedId]);
   const update = (id: string, patch: Partial<TemplateItem>) =>
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   const sorted = [...items].sort((a, b) => a.start - b.start);
@@ -176,7 +183,14 @@ export function TemplateItemsPanel({
       </div>
 
       {sorted.map((item) => (
-        <article key={item.id} className="space-y-2 rounded-md border border-border bg-card p-2.5">
+        <article
+          key={item.id}
+          ref={item.id === selectedId ? picked : undefined}
+          className={cn(
+            "space-y-2 rounded-md border bg-card p-2.5",
+            item.id === selectedId ? "border-pink-500 ring-2 ring-pink-500/30" : "border-border",
+          )}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold">{ITEM_LABELS[item.kind]}</span>
             <div className="flex gap-1">

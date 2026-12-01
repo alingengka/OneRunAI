@@ -211,7 +211,7 @@ import {
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { TemplateItemsOverlay } from "@/components/editor/TemplateItemsOverlay";
 import { TemplateItemsPanel } from "@/components/editor/TemplateItemsPanel";
-import { type TemplateItem } from "@/lib/template-items";
+import { ITEM_LABELS, type TemplateItem } from "@/lib/template-items";
 import { suggestTemplateCards } from "@/lib/template-ai.functions";
 import { lookById, TEMPLATE_KINDS, templateById, templateOf, templateTheme } from "@/lib/templates";
 import { safeLocalStorage } from "@/lib/safe-storage";
@@ -479,6 +479,8 @@ function Studio() {
   const [sounds, setSounds] = useState<SoundClip[]>([]);
   /** cards and labels of a template (Podcast Cards…) */
   const [templateItems, setTemplateItems] = useState<TemplateItem[]>([]);
+  /** the template card picked on the timeline (shown in the Template menu) */
+  const [selectedTemplateItem, setSelectedTemplateItem] = useState<string | null>(null);
   const [selectedSound, setSelectedSound] = useState<string | null>(null);
 
   const [segments, setSegments] = useState<Segment[]>([]);
@@ -704,8 +706,17 @@ function Studio() {
         start: clip.start,
         end: clip.start + clip.duration,
       })),
+      templates: templateItems.map((item) => {
+        const text = (item.num ? `${item.num} ` : "") + item.text.replace(/[*\n]+/g, " ").trim();
+        return {
+          id: item.id,
+          label: text ? `${ITEM_LABELS[item.kind]} · ${text}` : ITEM_LABELS[item.kind],
+          start: item.start,
+          end: item.end,
+        };
+      }),
     }),
-    [timelineThumbs, peaks, stickers, groups, textGroups, style.joinWords, sounds],
+    [timelineThumbs, peaks, stickers, groups, textGroups, style.joinWords, sounds, templateItems],
   );
 
   // Video thumbnails for the timeline, made in the background after a clip loads.
@@ -3038,6 +3049,23 @@ function Studio() {
   };
 
   /** AI title, big-word cards and end card from the captions; name labels stay. */
+  /** A template card picked on the timeline: open it in the Template menu. */
+  const selectTemplateItem = (id: string) => {
+    setSelectedWord(null);
+    setSelectedSticker(null);
+    setSelectedSound(null);
+    setSelectedTemplateItem(id);
+    setTab("templates");
+    const item = templateItems.find((i) => i.id === id);
+    if (item && (time < item.start || time > item.end)) seekTo(item.start + 0.05);
+  };
+  const retimeTemplateItem = (id: string, start: number, end: number) => {
+    const r = (v: number) => Math.round(v * 100) / 100;
+    setTemplateItems((items) =>
+      items.map((item) => (item.id === id ? { ...item, start: r(start), end: r(end) } : item)),
+    );
+  };
+
   /** A style or template picked in the Style or Template menu. */
   const pickStyle = (preset: CaptionStyle) => {
     changeGlobalStyle((current) => ({
@@ -4026,6 +4054,7 @@ function Studio() {
                 onSeek={seekTo}
                 onSuggest={groups.length ? suggestCards : undefined}
                 kinds={TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!}
+                selectedId={selectedTemplateItem}
               />
             </div>
           )}
@@ -4638,6 +4667,9 @@ function Studio() {
               onSelectPart={selectPart}
               selectedSound={selectedSound}
               onSelectSound={selectSound}
+              selectedTemplate={selectedTemplateItem}
+              onSelectTemplate={selectTemplateItem}
+              onTemplateTime={retimeTemplateItem}
               onSoundTime={retimeSound}
               onSelectSticker={(id) => {
                 setSelectedWord(null);
@@ -4646,6 +4678,7 @@ function Studio() {
                 setTab("stickers");
               }}
               onDeselect={() => {
+                setSelectedTemplateItem(null);
                 setSelectedWord(null);
                 setSelectedSticker(null);
                 setSelectedSound(null);
@@ -4766,6 +4799,7 @@ function Studio() {
               )}
               <WordTrack
                 onDeselect={() => {
+                  setSelectedTemplateItem(null);
                   setMultiClips([]);
                   setSelectedPart(null);
                 }}
@@ -4799,6 +4833,9 @@ function Studio() {
                 onSelectPart={selectPart}
                 selectedSound={selectedSound}
                 onSelectSound={selectSound}
+                selectedTemplate={selectedTemplateItem}
+                onSelectTemplate={selectTemplateItem}
+                onTemplateTime={retimeTemplateItem}
                 onSoundTime={retimeSound}
                 onSelectSticker={(id) => {
                   setSelectedWord(null);
