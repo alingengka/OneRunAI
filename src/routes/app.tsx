@@ -94,6 +94,7 @@ import {
   buildAsrChunks,
   decodeAudioFromFile,
   defaultSilenceOptions,
+  detectQuiet,
   detectSpeechSegments,
   encodeSegmentsWav16k,
   encodeWav16k,
@@ -368,8 +369,8 @@ function Studio() {
    *  ถ้าปนกัน การกด "สร้างซับด้วย AI" ซ้ำจะสร้าง chunk จากช่วงที่ถูกขยาย/รวมไปแล้ว
    *  ทำให้บริบทที่ส่งเข้าโมเดลเพี้ยนและความแม่นยำตก */
   const analysisSegmentsRef = useRef<Segment[]>([]);
-  /** where the sound has speech (from the audio, before any cutting) */
-  const [speechParts, setSpeechParts] = useState<Segment[]>([]);
+  /** where nobody speaks in the sound (no caption there), measured from the audio */
+  const [quiet, setQuiet] = useState<Segment[]>([]);
   /** งานวิเคราะห์เสียงที่กำลังทำอยู่ของไฟล์ล่าสุด — ปุ่มถอดเสียงต้องรอให้เสร็จก่อน */
   const analysisPromiseRef = useRef<Promise<unknown> | null>(null);
   /** ระดับเสียงรบกวนพื้นหลังของคลิป ใช้เป็น threshold ของ noise gate ตอน export */
@@ -663,11 +664,7 @@ function Studio() {
     () => (duration ? invertSegments(outputSegments, duration) : []),
     [outputSegments, duration],
   );
-  /** stretches with no speech in the sound: no caption line there */
-  const quiet = useMemo(
-    () => (duration && speechParts.length ? invertSegments(speechParts, duration) : []),
-    [speechParts, duration],
-  );
+
   const groups = useMemo(
     () =>
       groupCaptions(visibleWords, {
@@ -1045,17 +1042,12 @@ function Studio() {
           audioBufferRef.current = buffer;
           setPeaks(computePeaks(buffer));
         }
-        const detected = detectSpeechSegments(buffer, {
-          ...defaultSilenceOptions,
-          thresholdDb: threshold,
-          minSilence,
-        });
-        setSpeechParts(smoothSpeechSegments(detected, buffer.duration));
+        setQuiet(detectQuiet(buffer));
       } catch {
         /* no sound to read: captions follow the words only */
       }
     },
-    [threshold, minSilence],
+    [],
   );
 
   const analyze = useCallback(async (target: File, thresholdDb: number, minSil: number) => {
@@ -1075,7 +1067,7 @@ function Studio() {
       const segs = smoothSpeechSegments(detected, buffer.duration);
       if (!segs.length) throw new Error("ไม่พบช่วงเสียงพูด ลองลดค่าความไวเสียง");
       analysisSegmentsRef.current = segs;
-      setSpeechParts(segs);
+      setQuiet(detectQuiet(buffer));
       setSegments(segs);
       setDuration((d) => d || buffer!.duration);
       return { buffer, segs };
@@ -1176,7 +1168,7 @@ function Studio() {
     // ไฟล์ใหม่ต้องไม่ใช้ผลวิเคราะห์ของไฟล์เก่า ไม่งั้นการกดถอดเสียงทันที
     // จะได้ช่วงพูดของคลิปก่อนหน้า → ซับออกมาไม่ครบ
     analysisSegmentsRef.current = [];
-    setSpeechParts([]);
+    setQuiet([]);
     measuredTimingRef.current = [];
     setFile(f);
     setVideoUrl((prev) => {

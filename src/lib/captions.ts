@@ -885,7 +885,7 @@ export function captionShowsAt(
   if (time < group.start - pad || time > group.end + pad) return false;
   const spoken = group.words.filter((w) => w.text !== LINE_BREAK);
   if (quiet?.length) {
-    const gap = quiet.find((q) => time > q.start && time < q.end && q.end - q.start >= CAPTION_PAUSE);
+    const gap = quiet.find((q) => time > q.start && time < q.end);
     if (gap && !spoken.some((w) => w.start > gap.start && w.start < gap.end)) return false;
   }
   for (let i = 0; i < spoken.length; i++) {
