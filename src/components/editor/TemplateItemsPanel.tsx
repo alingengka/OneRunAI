@@ -35,6 +35,12 @@ const TONES: { value: CardTone; label: string }[] = [
   { value: "accent", label: "สีเน้น" },
 ];
 
+const POSITIONS: { value: "left" | "center" | "right"; label: string }[] = [
+  { value: "left", label: "ซ้าย" },
+  { value: "center", label: "กลาง" },
+  { value: "right", label: "ขวา" },
+];
+
 const round = (v: number) => Math.round(v * 10) / 10;
 
 function fresh(
@@ -74,6 +80,15 @@ function fresh(
       return { ...base, text: "จุดเด่นข้อแรก\nจุดเด่นข้อสอง\nจุดเด่นข้อสาม" };
     case "cta":
       return { ...base, text: "ສັ່ງເລີຍ", foot: "ทักแชทได้เลย" };
+    case "mix":
+      return {
+        ...base,
+        small: "ทำแบบนี้",
+        text: "ง่ายมาก",
+        foot: "ลองดูเลย",
+        pos: "right",
+        lettering: "bold",
+      };
     case "comment":
       // the whole clip: the comment stays while the person answers
       return {
@@ -192,7 +207,10 @@ export function TemplateItemsPanel({
               />
             </div>
           )}
-          {(item.kind === "card" || item.kind === "title" || item.kind === "price") && (
+          {(item.kind === "card" ||
+            item.kind === "title" ||
+            item.kind === "price" ||
+            item.kind === "mix") && (
             <Input
               value={item.small ?? ""}
               placeholder={
@@ -243,7 +261,8 @@ export function TemplateItemsPanel({
           {(item.kind === "card" ||
             item.kind === "end" ||
             item.kind === "price" ||
-            item.kind === "cta") && (
+            item.kind === "cta" ||
+            item.kind === "mix") && (
             <Input
               value={item.foot ?? ""}
               placeholder="บรรทัดเล็กด้านล่าง (ไม่ใส่ก็ได้)"
@@ -252,6 +271,42 @@ export function TemplateItemsPanel({
             />
           )}
 
+          {item.kind === "mix" && (
+            <div className="flex flex-wrap gap-1">
+              {POSITIONS.map((p) => (
+                <button
+                  key={p.value}
+                  type="button"
+                  aria-pressed={(item.pos ?? "right") === p.value}
+                  onClick={() => update(item.id, { pos: p.value })}
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-xs",
+                    (item.pos ?? "right") === p.value
+                      ? "border-primary bg-primary/10"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {p.label}
+                </button>
+              ))}
+              {(["bold", "script"] as const).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  aria-pressed={(item.lettering ?? "bold") === l}
+                  onClick={() => update(item.id, { lettering: l })}
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-xs",
+                    (item.lettering ?? "bold") === l
+                      ? "border-primary bg-primary/10"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {l === "bold" ? "ตัวหนา" : "ตัวเอียง"}
+                </button>
+              ))}
+            </div>
+          )}
           {(item.kind === "card" || item.kind === "rank") && (
             <div className="flex gap-1" role="radiogroup" aria-label="สีพื้นการ์ด">
               {TONES.map((tone) => (

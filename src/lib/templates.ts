@@ -148,6 +148,21 @@ export const templates: Template[] = [
     })),
   },
   {
+    id: "glow",
+    name: "Pink Pop",
+    use: "พูดหน้ากล้อง ซับทีละคำ + คำใหญ่สีชมพูข้างตัว",
+    cards: true,
+    build: style("glow", "Pink Pop", () => ({
+      // one white word at a time, at chest height
+      size: 4.7,
+      posY: 57,
+      shadow: "medium",
+      captionMode: "word",
+      wordsPerGroup: 1,
+      animation: "pop",
+    })),
+  },
+  {
     id: "vlog",
     name: "Vlog Minimal",
     use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
@@ -262,6 +277,16 @@ export function templateOf(
 
 /** Colours and font of the cards and labels, from a colour set and template. */
 export function templateTheme(look: TemplateLook, templateId = "podcast"): TemplateTheme {
+  if (templateId === "glow") {
+    // Pink Pop keeps its pink unless another colour set is picked
+    return {
+      accent: look.id === "butter" ? "#F43FD3" : look.accent,
+      ink: look.ink,
+      light: "#ECEBE7",
+      dark: "#121212",
+      font: PB,
+    };
+  }
   if (templateId === "explain") {
     // white and navy cards; its own yellow unless another colour set is picked
     return {
@@ -290,4 +315,5 @@ export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   reply: ["comment", "card", "title", "end"],
   top5: ["rank", "card", "title", "end"],
   sell: ["price", "feature", "cta", "card", "title", "end"],
+  glow: ["mix", "card", "title", "end"],
 };

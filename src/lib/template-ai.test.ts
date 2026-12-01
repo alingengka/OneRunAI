@@ -43,3 +43,34 @@ assert(threw, "a malformed answer is refused");
 assert(itemsFromReply("{}", 10).length === 0, "an empty answer gives nothing");
 
 console.log("template AI tests passed");
+
+// Pink Pop: labels never overlap, skip the title, and alternate sides
+{
+  const items = itemsFromReply(
+    JSON.stringify({
+      title: { text: "หัวข้อ" },
+      cards: [],
+      mixes: [
+        { at: 1, l1: "ทำ", big: "ง่าย", l3: "มาก" },
+        { at: 4, big: "*เร็ว*", script: true },
+        { at: 4.5, big: "ชนกัน" },
+        { at: 9, big: "สุดท้าย", pos: "center" },
+      ],
+      end: { text: "ติดตาม" },
+    }),
+    20,
+  );
+  const mixes = items.filter((i) => i.kind === "mix");
+  assert(mixes.length === 4, "all labels kept, pushed later when they clash");
+  assert(mixes[0]!.start >= 2.8, "after the title");
+  mixes.slice(1).forEach((m, i) => assert(m.start >= mixes[i]!.end, "no overlap"));
+  assert(
+    mixes[1]!.text === "เร็ว" && mixes[1]!.lettering === "script",
+    "stars stripped, script kept",
+  );
+  assert(mixes[0]!.pos === "right" && mixes[1]!.pos === "left", "sides alternate");
+  assert(
+    mixes.every((m) => m.end <= 17.5),
+    "before the end card",
+  );
+}

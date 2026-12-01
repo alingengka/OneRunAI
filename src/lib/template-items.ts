@@ -18,7 +18,8 @@ export type TemplateItemKind =
   | "rank"
   | "price"
   | "feature"
-  | "cta";
+  | "cta"
+  | "mix";
 export type CardTone = "light" | "dark" | "accent";
 
 export type TemplateItem = {
@@ -35,6 +36,9 @@ export type TemplateItem = {
   tone?: CardTone | undefined;
   /** rank: the number shown big, then on the corner badge */
   num?: string | undefined;
+  /** mix (Pink Pop): which side of the person, and the big word's lettering */
+  pos?: "left" | "center" | "right" | undefined;
+  lettering?: "bold" | "script" | undefined;
 };
 
 export type TemplateTheme = {
@@ -63,6 +67,7 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   price: "ป้ายราคา",
   feature: "จุดเด่น ✓",
   cta: "ปุ่มสั่งซื้อ",
+  mix: "ป้ายคำผสม",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -78,6 +83,7 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   price: 4,
   feature: 4.5,
   cta: 3,
+  mix: 2.4,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
@@ -94,8 +100,9 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
     feature: 6,
     price: 7,
     cta: 8,
-    title: 9,
-    name: 10,
+    mix: 9,
+    title: 10,
+    name: 11,
   };
   return items
     .filter((item) => time >= item.start && time < item.end)
@@ -533,6 +540,98 @@ function drawName(
       "left",
     );
   }
+  ctx.restore();
+}
+
+/**
+ * Pink Pop: a three-line keyword stack beside the person, overlapping:
+ * a thin white line, a huge accent word (heavy sans or italic serif) that
+ * glows, and a bold white line; each slides in blurred, one after another.
+ */
+function drawMix(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const outT = clamp01((item.end - time) / 0.2);
+  const boxW = w * 0.61;
+  const pos = item.pos ?? "right";
+  const left =
+    pos === "left" ? w * 0.0185 : pos === "center" ? (w - boxW) / 2 : w - w * 0.0185 - boxW;
+  const cx = left + boxW / 2;
+  const script = item.lettering === "script";
+  const bigText = item.text.replace(/[*_]/g, "");
+  const len = Math.max(3, [...bigText].length);
+  const bigPx = Math.max(84, Math.min(script ? 156 : 172, (script ? 980 : 1040) / len)) / 1536;
+  const sans = `'Inter', ${theme.font}`;
+  const serif = `'Playfair Display', ${theme.font}`;
+  const lines: {
+    text: string;
+    font: string;
+    size: number;
+    color: string;
+    delay: number;
+    glow: boolean;
+  }[] = [];
+  if (item.small)
+    lines.push({
+      text: item.small,
+      font: `500 ${h * 0.048}px ${sans}`,
+      size: h * 0.048,
+      color: "#FFFFFF",
+      delay: 0,
+      glow: false,
+    });
+  lines.push({
+    text: bigText,
+    font: script ? `italic 700 ${h * bigPx}px ${serif}` : `800 ${h * bigPx}px ${sans}`,
+    size: h * bigPx,
+    color: theme.accent,
+    delay: 0.11,
+    glow: true,
+  });
+  if (item.foot)
+    lines.push({
+      text: item.foot,
+      font: `800 ${h * 0.056}px ${sans}`,
+      size: h * 0.056,
+      color: "#FFFFFF",
+      delay: 0.22,
+      glow: false,
+    });
+  // the big word overlaps the lines around it (Edit Center: -.16em / -.12em)
+  const heights = lines.map((l) => l.size * (l.glow ? 0.72 : 1.05));
+  const total = heights.reduce((a, b) => a + b, 0);
+  let y = h * 0.28 + (h * 0.12 - total) / 2;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  lines.forEach((line, i) => {
+    const t = easeOut((time - item.start - line.delay) / 0.24);
+    const lineH = heights[i]!;
+    if (t > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(t, outT);
+      ctx.font = line.font;
+      let size = line.size;
+      while (ctx.measureText(line.text).width > boxW && size > line.size * 0.5) {
+        size *= 0.93;
+        ctx.font = line.font.replace(/[\d.]+px/, `${size}px`);
+      }
+      ctx.translate(cx - (1 - t) * w * 0.13, y + lineH / 2);
+      ctx.scale(1 + (1 - t) * 0.25, 1);
+      ctx.shadowColor = line.glow ? theme.accent : "rgba(0,0,0,0.22)";
+      ctx.shadowBlur = line.glow ? h * 0.018 : h * 0.008;
+      ctx.shadowOffsetY = line.glow ? 0 : h * 0.002;
+      ctx.fillStyle = line.color;
+      ctx.fillText(line.text, 0, 0);
+      ctx.restore();
+    }
+    y += lineH;
+  });
   ctx.restore();
 }
 
@@ -1019,6 +1118,7 @@ export function drawTemplateItems(
     else if (item.kind === "price") drawPrice(ctx, w, h, item, theme, time);
     else if (item.kind === "feature") drawFeatures(ctx, w, h, item, theme, time);
     else if (item.kind === "cta") drawCta(ctx, w, h, item, theme, time);
+    else if (item.kind === "mix") drawMix(ctx, w, h, item, theme, time);
     else drawName(ctx, w, h, item, theme, time);
     ctx.restore();
   }
@@ -1032,6 +1132,8 @@ export async function loadTemplateFont(theme: TemplateTheme): Promise<void> {
     document.fonts.load(`400 40px ${theme.font}`, "ກຂ abc"),
     document.fonts.load(`italic 700 40px ${theme.font}`, "ກຂ abc"),
     document.fonts.load(`800 40px ${NUMBER_FONT}`, "0123456789"),
+    document.fonts.load(`500 40px ${NUMBER_FONT}`, "abc"),
+    document.fonts.load(`italic 700 40px 'Playfair Display'`, "abc"),
   ]).catch(() => undefined);
 }
 

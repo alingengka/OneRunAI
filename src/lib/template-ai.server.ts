@@ -9,7 +9,7 @@ import { ITEM_DURATION, type TemplateItem } from "./template-items";
 
 export const suggestInput = z.object({
   language: z.enum(["lo", "th", "en"]).default("lo"),
-  template: z.enum(["podcast", "explain", "reply", "top5", "sell"]).default("podcast"),
+  template: z.enum(["podcast", "explain", "reply", "top5", "sell", "glow"]).default("podcast"),
   duration: z
     .number()
     .min(1)
@@ -66,6 +66,18 @@ const reply = z.object({
     .array(z.object({ at: z.number(), items: z.array(z.string()).min(2).max(5) }))
     .default([]),
   cta: z.object({ at: z.number(), text: z.string(), sub: z.string().optional() }).optional(),
+  mixes: z
+    .array(
+      z.object({
+        at: z.number(),
+        l1: z.string().optional(),
+        big: z.string(),
+        l3: z.string().optional(),
+        pos: z.enum(["left", "center", "right"]).optional(),
+        script: z.boolean().optional(),
+      }),
+    )
+    .default([]),
 });
 
 export function suggestPrompt(input: SuggestInput): string {
@@ -73,19 +85,22 @@ export function suggestPrompt(input: SuggestInput): string {
   const reply = input.template === "reply";
   const top5 = input.template === "top5";
   const sell = input.template === "sell";
+  const glow = input.template === "glow";
   return [
     explain
       ? `You edit short vertical teaching videos in ${LANGUAGE[input.language]} in the "Explainer" style: white and navy full-screen cards build the key idea word by word, and topic bullets list steps or points.`
       : `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
-    sell
-      ? 'This video sells or reviews a product. Also return, when the speaker gives them: "price":{"at":seconds,"price":"99,000 ₭","old":"","sub":""} (the price exactly as said, with its currency; old = the price before a discount or ""; sub = a short condition like "today only" or ""); "features":[{"at":seconds,"items":["2-5 words","…"]}] (one list of 2-5 selling points, when the speaker lists them); "cta":{"at":seconds,"text":"2-3 words","sub":"…"} (the order button, near the end, e.g. "order now", sub how to order or ""). Use 2-4 cards only, never at the same time as the features list. Omit price if no price is said.'
-      : top5
-        ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
-        : reply
-          ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
-          : explain
-            ? "The speaker is full screen between cards."
-            : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
+    glow
+      ? 'Style "Pink Pop": the captions show one word at a time, and every 3 to 5 seconds a three-line keyword label pops in beside the speaker\'s head. Also return "mixes":[{"at":seconds,"l1":"1-3 small words","big":"1-2 words","l3":"1-3 words","pos":"right","script":false}]: one label every 3-5 s through the video (not in the first 3 s), at the caption start time when the idea is said; big = the single strongest word, shown huge in pink; l1/l3 are the words before and after it ("" if none); pos alternates "right" and "left" (sometimes "center"); script true for about one in three (italic serif lettering, for feelings or emphasis). In this mode return "cards":[] and no * marks.'
+      : sell
+        ? 'This video sells or reviews a product. Also return, when the speaker gives them: "price":{"at":seconds,"price":"99,000 ₭","old":"","sub":""} (the price exactly as said, with its currency; old = the price before a discount or ""; sub = a short condition like "today only" or ""); "features":[{"at":seconds,"items":["2-5 words","…"]}] (one list of 2-5 selling points, when the speaker lists them); "cta":{"at":seconds,"text":"2-3 words","sub":"…"} (the order button, near the end, e.g. "order now", sub how to order or ""). Use 2-4 cards only, never at the same time as the features list. Omit price if no price is said.'
+        : top5
+          ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
+          : reply
+            ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
+            : explain
+              ? "The speaker is full screen between cards."
+              : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
     "From the timed captions, return JSON only, in this shape:",
     '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"bullets":[],"end":{"text":"…","foot":"…"}}',
     "Rules:",
@@ -230,6 +245,28 @@ export function itemsFromReply(
       });
     }
   }
+  // Pink Pop: keyword labels beside the head, every few seconds, never overlapping
+  let mixEnd = titleEnd;
+  [...answer.mixes]
+    .sort((a, b) => a.at - b.at)
+    .forEach((mix, i) => {
+      const big = clean(mix.big).replace(/\*/g, "");
+      const start = Math.max(mix.at, mixEnd + 0.3);
+      const end = Math.min(start + ITEM_DURATION.mix, endStart);
+      if (!big || end - start < 1.2 || i >= 16) return;
+      mixEnd = end;
+      items.push({
+        id: `ti-ai-mix-${i}`,
+        kind: "mix",
+        start: round(start),
+        end: round(end),
+        text: big.slice(0, 24),
+        ...(clean(mix.l1) ? { small: clean(mix.l1).slice(0, 40) } : {}),
+        ...(clean(mix.l3) ? { foot: clean(mix.l3).slice(0, 40) } : {}),
+        pos: mix.pos ?? (i % 2 ? "left" : "right"),
+        lettering: mix.script ? "script" : "bold",
+      });
+    });
   if (answer.comment && clean(answer.comment.text)) {
     // the bubble stays the whole clip, under the cards; it takes the
     // title's place at the top

@@ -3045,7 +3045,8 @@ function Studio() {
             templateId === "explain" ||
             templateId === "reply" ||
             templateId === "top5" ||
-            templateId === "sell"
+            templateId === "sell" ||
+            templateId === "glow"
               ? templateId
               : "podcast",
           duration: Math.max(1, duration),
@@ -3066,7 +3067,9 @@ function Studio() {
         ...suggested,
       ]);
       toast.success(
-        `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
+        templateId === "glow"
+          ? `AI ใส่ป้ายคำ ${suggested.filter((i) => i.kind === "mix").length} ป้าย แก้ไขต่อได้เลย`
+          : `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "AI คิดการ์ดไม่สำเร็จ");
