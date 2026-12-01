@@ -103,6 +103,8 @@ export async function exportBurnedVideo(
     stickers?: Sticker[];
     /** Template cards and labels, with their colours. */
     templateItems?: TemplateItem[];
+    /** stretches with no speech: no caption line there */
+    quiet?: { start: number; end: number }[];
     templateTheme?: TemplateTheme;
     stackCaption?: StackOptions & { font: string };
     /** Requested frame rate; real-time capture may still lower it. */
@@ -254,6 +256,7 @@ export async function exportBurnedVideo(
       stickers: options.stickers,
       stickerLayer: stickerLayer ?? undefined,
       templateItems: options.templateItems,
+      quiet: options.quiet,
       templateTheme: options.templateTheme,
       stackCaption: options.stackCaption,
     });

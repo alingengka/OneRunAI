@@ -368,6 +368,8 @@ function Studio() {
    *  ถ้าปนกัน การกด "สร้างซับด้วย AI" ซ้ำจะสร้าง chunk จากช่วงที่ถูกขยาย/รวมไปแล้ว
    *  ทำให้บริบทที่ส่งเข้าโมเดลเพี้ยนและความแม่นยำตก */
   const analysisSegmentsRef = useRef<Segment[]>([]);
+  /** where the sound has speech (from the audio, before any cutting) */
+  const [speechParts, setSpeechParts] = useState<Segment[]>([]);
   /** งานวิเคราะห์เสียงที่กำลังทำอยู่ของไฟล์ล่าสุด — ปุ่มถอดเสียงต้องรอให้เสร็จก่อน */
   const analysisPromiseRef = useRef<Promise<unknown> | null>(null);
   /** ระดับเสียงรบกวนพื้นหลังของคลิป ใช้เป็น threshold ของ noise gate ตอน export */
@@ -660,6 +662,11 @@ function Studio() {
   const silences = useMemo(
     () => (duration ? invertSegments(outputSegments, duration) : []),
     [outputSegments, duration],
+  );
+  /** stretches with no speech in the sound: no caption line there */
+  const quiet = useMemo(
+    () => (duration && speechParts.length ? invertSegments(speechParts, duration) : []),
+    [speechParts, duration],
   );
   const groups = useMemo(
     () =>
@@ -1043,6 +1050,7 @@ function Studio() {
       const segs = smoothSpeechSegments(detected, buffer.duration);
       if (!segs.length) throw new Error("ไม่พบช่วงเสียงพูด ลองลดค่าความไวเสียง");
       analysisSegmentsRef.current = segs;
+      setSpeechParts(segs);
       setSegments(segs);
       setDuration((d) => d || buffer!.duration);
       return { buffer, segs };
@@ -1143,6 +1151,7 @@ function Studio() {
     // ไฟล์ใหม่ต้องไม่ใช้ผลวิเคราะห์ของไฟล์เก่า ไม่งั้นการกดถอดเสียงทันที
     // จะได้ช่วงพูดของคลิปก่อนหน้า → ซับออกมาไม่ครบ
     analysisSegmentsRef.current = [];
+    setSpeechParts([]);
     measuredTimingRef.current = [];
     setFile(f);
     setVideoUrl((prev) => {
@@ -2460,6 +2469,7 @@ function Studio() {
         stickers,
         sounds,
         templateItems,
+        quiet,
         templateTheme: itemsTheme,
         ...(stackOn ? { stackCaption: { ...stackOptions, font: itemsTheme.font } } : {}),
       };
@@ -4604,7 +4614,7 @@ function Studio() {
                         // Podcast Stack draws its caption line in TemplateItemsOverlay
                         const line =
                           captionsOn && !stackOn
-                            ? groups.find((g) => captionShowsAt(g, t, 0))
+                            ? groups.find((g) => captionShowsAt(g, t, 0, quiet))
                             : undefined;
                         const visible = [
                           ...(line
@@ -4680,7 +4690,7 @@ function Studio() {
                           stackOn
                             ? {
                                 line: captionsOn
-                                  ? (groups.find((g) => captionShowsAt(g, t, 0)) ?? null)
+                                  ? (groups.find((g) => captionShowsAt(g, t, 0, quiet)) ?? null)
                                   : null,
                                 options: stackOptions,
                               }

@@ -249,6 +249,8 @@ export type BurnRenderOptions = {
   segments?: Segment[] | undefined;
   /** Template cards and labels (Podcast Cards…), drawn over everything. */
   templateItems?: TemplateItem[] | undefined;
+  /** stretches with no speech in the sound: no caption line there */
+  quiet?: Segment[] | undefined;
   templateTheme?: TemplateTheme | undefined;
   /** Podcast Stack: caption lines drawn word by word, big and small */
   stackCaption?: (StackOptions & { font: string }) | undefined;
@@ -720,7 +722,7 @@ export function createBurnRenderer(
       if (time > group.end + 0.02) continue;
       if (group.free) free.push(group);
       // a pause inside the line hides it, as in the preview
-      else line = captionShowsAt(group, time) ? group : null;
+      else line = captionShowsAt(group, time, 0.02, options.quiet) ? group : null;
     }
     if (line && options.stackCaption) {
       drawStackCaption(ctx, width, height, line, time, options.stackCaption.font, options.stackCaption);

@@ -505,6 +505,8 @@ export async function exportWebCodecsVideo(
     fps?: number;
     /** Template cards and labels, with their colours. */
     templateItems?: TemplateItem[];
+    /** stretches with no speech: no caption line there */
+    quiet?: { start: number; end: number }[];
     templateTheme?: TemplateTheme;
     stackCaption?: StackOptions & { font: string };
     /** Sound effects from the sound library. */
@@ -676,6 +678,7 @@ export async function exportWebCodecsVideo(
       stickers: options.stickers,
       stickerLayer: stickerLayer ?? undefined,
       templateItems: options.templateItems,
+      quiet: options.quiet,
       templateTheme: options.templateTheme,
       stackCaption: options.stackCaption,
     });
