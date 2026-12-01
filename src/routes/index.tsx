@@ -220,17 +220,26 @@ function Landing() {
             <OneRunLogo className="[&>span:first-child]:h-8 [&>span:first-child]:w-8 [&>span+span]:text-lg" />
             <nav
               aria-label={t.navLabel}
-              className="hidden items-center gap-1 rounded-full bg-white/5 p-1 md:flex"
+              className="hidden items-center gap-1 rounded-full bg-white/5 p-1 lg:flex"
             >
               {nav.map((item) => (
                 <a
                   key={item.href}
                   href={item.href}
-                  className="rounded-full px-4 py-1.5 text-sm text-white/70 transition hover:bg-white/10 hover:text-white"
+                  className="whitespace-nowrap rounded-full px-4 py-1.5 text-sm text-white/70 transition hover:bg-white/10 hover:text-white"
                 >
                   {item.label}
                 </a>
               ))}
+              <Link
+                to="/claude"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-sm text-white/70 transition hover:bg-white/10 hover:text-white"
+              >
+                {t.claudeNav}
+                <span className="rounded-full bg-violet-500/25 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-violet-200">
+                  {t.newBadge}
+                </span>
+              </Link>
             </nav>
             <div className="flex items-center gap-1 sm:gap-2">
               <div
