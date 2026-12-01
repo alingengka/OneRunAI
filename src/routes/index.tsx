@@ -609,6 +609,11 @@ function Landing() {
                     {t.billingLink}
                   </Link>
                 </li>
+                <li>
+                  <Link to="/claude" className="hover:text-white">
+                    {t.claudeLink}
+                  </Link>
+                </li>
               </ul>
             </div>
           </div>
