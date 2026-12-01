@@ -89,6 +89,18 @@ function fresh(
         pos: "right",
         lettering: "bold",
       };
+    case "chapter":
+      return { ...base, small: "chapter 1", text: "morning *routine*", foot: "" };
+    case "head":
+      return {
+        ...base,
+        num: String(items.filter((i) => i.kind === "head").length + 1),
+        text: "หัวข้อ",
+      };
+    case "bubble":
+      return { ...base, text: "พิมพ์คำพูดตรงนี้", pos: "left" };
+    case "tag":
+      return { ...base, small: "ເມນູ", text: "ชื่อเมนู" };
     case "comment":
       // the whole clip: the comment stays while the person answers
       return {
@@ -210,13 +222,19 @@ export function TemplateItemsPanel({
           {(item.kind === "card" ||
             item.kind === "title" ||
             item.kind === "price" ||
-            item.kind === "mix") && (
+            item.kind === "mix" ||
+            item.kind === "chapter" ||
+            item.kind === "tag") && (
             <Input
               value={item.small ?? ""}
               placeholder={
                 item.kind === "price"
                   ? "ราคาเดิม (ขีดฆ่า, ไม่ใส่ก็ได้)"
-                  : "บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
+                  : item.kind === "tag"
+                    ? "คำบนป้าย เช่น ເມນູ"
+                    : item.kind === "chapter"
+                      ? "ป้ายเล็กด้านบน เช่น chapter 1 (ไม่ใส่ก็ได้)"
+                      : "บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
               }
               onChange={(e) => update(item.id, { small: e.target.value })}
               className="h-8 text-xs"
@@ -262,7 +280,8 @@ export function TemplateItemsPanel({
             item.kind === "end" ||
             item.kind === "price" ||
             item.kind === "cta" ||
-            item.kind === "mix") && (
+            item.kind === "mix" ||
+            item.kind === "chapter") && (
             <Input
               value={item.foot ?? ""}
               placeholder="บรรทัดเล็กด้านล่าง (ไม่ใส่ก็ได้)"
@@ -271,6 +290,35 @@ export function TemplateItemsPanel({
             />
           )}
 
+          {item.kind === "head" && (
+            <Input
+              value={item.num ?? ""}
+              placeholder="เลข"
+              aria-label="เลขหัวข้อ"
+              onChange={(e) => update(item.id, { num: e.target.value.slice(0, 3) })}
+              className="h-8 w-20 text-center text-sm font-bold"
+            />
+          )}
+          {item.kind === "bubble" && (
+            <div className="flex gap-1">
+              {POSITIONS.filter((p) => p.value !== "center").map((p) => (
+                <button
+                  key={p.value}
+                  type="button"
+                  aria-pressed={(item.pos ?? "left") === p.value}
+                  onClick={() => update(item.id, { pos: p.value })}
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-xs",
+                    (item.pos ?? "left") === p.value
+                      ? "border-primary bg-primary/10"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
           {item.kind === "mix" && (
             <div className="flex flex-wrap gap-1">
               {POSITIONS.map((p) => (

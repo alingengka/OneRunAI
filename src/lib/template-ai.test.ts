@@ -74,3 +74,28 @@ console.log("template AI tests passed");
     "before the end card",
   );
 }
+
+// Daily Diary: pieces keep their kind, never overlap, and fill in heading numbers and bubble sides
+{
+  const items = itemsFromReply(
+    JSON.stringify({
+      title: { small: "my day", text: "ມື້ພັກ *weekend*" },
+      cards: [],
+      diary: [
+        { at: 4, kind: "chapter", small: "chapter 1", text: "morning *routine*" },
+        { at: 5, kind: "head", text: "ກາເຟ" },
+        { at: 10, kind: "bubble", text: "ອາກາດດີ" },
+        { at: 14, kind: "tag", small: "ເມນູ", text: "ເຂົ້າຈີ່" },
+      ],
+      end: { text: "see you" },
+    }),
+    25,
+  );
+  const pieces = items.filter((i) => ["chapter", "head", "bubble", "tag"].includes(i.kind));
+  assert(pieces.length === 4, "all diary pieces kept");
+  pieces
+    .slice(1)
+    .forEach((p, i) => assert(p.start >= pieces[i]!.end, "diary pieces never overlap"));
+  assert(pieces[1]!.kind === "head" && pieces[1]!.num === "1", "heading gets a number");
+  assert(pieces[2]!.pos === "left", "bubble gets a side");
+}

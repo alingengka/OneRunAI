@@ -19,7 +19,11 @@ export type TemplateItemKind =
   | "price"
   | "feature"
   | "cta"
-  | "mix";
+  | "mix"
+  | "chapter"
+  | "head"
+  | "bubble"
+  | "tag";
 export type CardTone = "light" | "dark" | "accent";
 
 export type TemplateItem = {
@@ -52,7 +56,7 @@ export type TemplateTheme = {
    * explain: cards build word by word with a highlighter bar under accent
    * words (Explainer); podcast (default): the big words pop in boxed.
    */
-  variant?: "podcast" | "explain" | undefined;
+  variant?: "podcast" | "explain" | "diary" | undefined;
 };
 
 export const ITEM_LABELS: Record<TemplateItemKind, string> = {
@@ -68,6 +72,10 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   feature: "จุดเด่น ✓",
   cta: "ปุ่มสั่งซื้อ",
   mix: "ป้ายคำผสม",
+  chapter: "การ์ดบท",
+  head: "หัวข้อมีเลข",
+  bubble: "กล่องคำพูด",
+  tag: "ป้ายเมนู",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -84,6 +92,10 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   feature: 4.5,
   cta: 3,
   mix: 2.4,
+  chapter: 2.6,
+  head: 3,
+  bubble: 2.6,
+  tag: 3,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
@@ -101,6 +113,10 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
     price: 7,
     cta: 8,
     mix: 9,
+    head: 9,
+    tag: 9,
+    bubble: 9,
+    chapter: 9,
     title: 10,
     name: 11,
   };
@@ -1098,6 +1114,549 @@ function drawComment(
   ctx.restore();
 }
 
+/* ------------------------------- Daily Diary ------------------------------- */
+
+const SCRIPT_FONT = "'Great Vibes'";
+const HAND_FONT = "'Caveat'";
+const SERIF_FONT = "'Instrument Serif'";
+const DIARY_CREAM = "#F6EEC8";
+const DIARY_PURPLE = "#6B5A8E";
+
+/** "plain *star* words" → [plain words, star word]; long text without stars splits in two. */
+export function diarySplit(text: string): [string, string] {
+  const m = /^(.*?)\*([^*]+)\*(.*)$/.exec(text);
+  if (m && (m[1]!.trim() || m[3]!.trim()))
+    return [`${m[1]!} ${m[3]!}`.replace(/\s+/g, " ").trim(), m[2]!.trim()];
+  const plain = text.replace(/\*/g, "").trim();
+  const words = plain.split(/\s+/);
+  if (words.length < 2) return [plain, ""];
+  const total = words.join("").length;
+  let k = 1;
+  let best = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const d = Math.abs(words.slice(0, i).join("").length - total * 0.55);
+    if (d < best) {
+      best = d;
+      k = i;
+    }
+  }
+  return [words.slice(0, k).join(" "), words.slice(k).join(" ")];
+}
+
+/** Font string with the Lao/Thai font behind a Latin display font. */
+const withFallback = (display: string, theme: TemplateTheme) => `${display}, ${theme.font}`;
+
+/** Text shrunk to fit maxWidth; returns the size used. */
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  font: (size: number) => string,
+  size: number,
+  maxWidth: number,
+) {
+  let s = size;
+  for (let i = 0; i < 20; i++) {
+    ctx.font = font(s);
+    if (ctx.measureText(text).width <= maxWidth) break;
+    s *= 0.92;
+  }
+  return s;
+}
+
+/** Four-point sparkle centred on (x, y). */
+function sparkle(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string) {
+  const r = size / 2;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(r * 0.12, -r * 0.12, r, 0);
+  ctx.quadraticCurveTo(r * 0.12, r * 0.12, 0, r);
+  ctx.quadraticCurveTo(-r * 0.12, r * 0.12, -r, 0);
+  ctx.quadraticCurveTo(-r * 0.12, -r * 0.12, 0, -r);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A twinkling sparkle: pulses in size and turns, like Edit Center's aTw. */
+function twinkle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  time: number,
+  delay: number,
+  color = "#FFE27A",
+) {
+  const p = ((((time - delay) % 1.6) + 1.6) % 1.6) / 1.6;
+  const k = 0.55 + 0.45 * Math.sin(Math.PI * p);
+  ctx.save();
+  ctx.globalAlpha *= 0.55 + 0.45 * k;
+  ctx.translate(x, y);
+  ctx.rotate((Math.PI / 9) * Math.sin(Math.PI * p));
+  ctx.shadowColor = "rgba(0,0,0,0.3)";
+  ctx.shadowBlur = size * 0.12;
+  sparkle(ctx, 0, 0, size * k, color);
+  ctx.restore();
+}
+
+/** Pink ribbon bow centred on (x, y), `size` wide. */
+function bow(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  const k = size / 40;
+  ctx.save();
+  ctx.translate(x - 20 * k, y - 14 * k);
+  ctx.scale(k, k);
+  ctx.fillStyle = "#F6B8CB";
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineWidth = 2;
+  ctx.fill(
+    new Path2D("M20 14C12 1 1 3 3 14 1 25 12 27 20 14ZM20 14C28 1 39 3 37 14 39 25 28 27 20 14Z"),
+  );
+  ctx.stroke(
+    new Path2D("M20 14C12 1 1 3 3 14 1 25 12 27 20 14ZM20 14C28 1 39 3 37 14 39 25 28 27 20 14Z"),
+  );
+  ctx.strokeStyle = "#F6B8CB";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.stroke(new Path2D("M18 15 13 27M22 15 27 27"));
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.arc(20, 14, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** White rounded pill with dark text, centred on x; returns its height. */
+function diaryPill(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  top: number,
+  u: number,
+  theme: TemplateTheme,
+  small: boolean,
+  badge = false,
+) {
+  const fs = (small ? 26 : 34) * u;
+  ctx.font = `${small ? 600 : 700} ${fs}px ${withFallback("'Inter'", theme)}`;
+  const tw = ctx.measureText(text).width;
+  const padX = (small ? 20 : 26) * u;
+  const badgeW = badge ? 40 * u : 0;
+  const pw = tw + padX * 2 + (badge ? badgeW - 4 * u : 0);
+  const ph = fs + (small ? 19 : 25) * u;
+  const left = x - pw / 2;
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.18)";
+  ctx.shadowBlur = 18 * u;
+  ctx.shadowOffsetY = 4 * u;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.roundRect(left, top, pw, ph, ph / 2);
+  ctx.fill();
+  ctx.restore();
+  let tx = left + padX;
+  if (badge) {
+    ctx.fillStyle = "#F6E7F0";
+    ctx.beginPath();
+    ctx.arc(left + padX - 14 * u + badgeW / 2, top + ph / 2, badgeW / 2, 0, Math.PI * 2);
+    ctx.fill();
+    sparkle(ctx, left + padX - 14 * u + badgeW / 2, top + ph / 2, 22 * u, "#E58BB0");
+    tx += badgeW - 4 * u;
+  }
+  ctx.fillStyle = "#2B2430";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, tx, top + ph / 2 + 1 * u);
+  return ph;
+}
+
+/** Soft pop-in: alpha plus a little scale, around (cx, cy). */
+function popIn(ctx: CanvasRenderingContext2D, t: number, cx: number, cy: number) {
+  const e = easeOut(t);
+  ctx.globalAlpha *= clamp01(t * 2.2);
+  const s = 0.8 + 0.2 * (1 - Math.pow(1 - clamp01(t), 2) * Math.cos(clamp01(t) * 4));
+  ctx.translate(cx, cy);
+  ctx.scale(e > 0 ? s : 0.8, e > 0 ? s : 0.8);
+  ctx.translate(-cx, -cy);
+}
+
+/** Purple-edged white display text, as on Edit Center's diary titles. */
+function softText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  u: number,
+  color = "#FFFFFF",
+  edge = DIARY_PURPLE,
+) {
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = 22 * u;
+  ctx.shadowOffsetY = 3 * u;
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.shadowColor = edge;
+  ctx.shadowBlur = 1 * u;
+  ctx.shadowOffsetY = 2 * u;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+/** Daily Diary opening title: "my day" pill, a bold line between bows, a handwriting line. */
+function drawDiaryTitle(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const outT = clamp01((item.end - time) / 0.3);
+  const local = time - item.start;
+  const [a1, a2] = diarySplit(item.text);
+  const cx = w / 2;
+  let y = 150 * u;
+  ctx.save();
+  ctx.globalAlpha = outT;
+  ctx.save();
+  popIn(ctx, local / 0.35, cx, y + 30 * u);
+  const ph = diaryPill(ctx, item.small || "my day", cx, y, u, theme, true);
+  ctx.restore();
+  y += ph + 18 * u;
+  const fs1 = fitText(ctx, a1, (s) => `700 ${s}px ${theme.font}`, 92 * u, w * 0.62);
+  const lineH1 = fs1 * 1.1;
+  ctx.save();
+  popIn(ctx, (local - 0.12) / 0.35, cx, y + lineH1 / 2);
+  ctx.font = `700 ${fs1}px ${theme.font}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const tw = ctx.measureText(a1).width;
+  softText(ctx, a1, cx, y + lineH1 / 2, u);
+  bow(ctx, cx - tw / 2 - 49 * u, y + lineH1 / 2, 62 * u);
+  bow(ctx, cx + tw / 2 + 49 * u, y + lineH1 / 2, 62 * u);
+  ctx.restore();
+  y += lineH1;
+  if (a2) {
+    const fs2 = fitText(
+      ctx,
+      a2,
+      (s) => `700 ${s}px ${withFallback(HAND_FONT, theme)}`,
+      100 * u,
+      w * 0.8,
+    );
+    ctx.save();
+    popIn(ctx, (local - 0.26) / 0.35, cx, y + fs2 * 0.55);
+    ctx.font = `700 ${fs2}px ${withFallback(HAND_FONT, theme)}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    softText(ctx, a2, cx, y + fs2 * 0.55, u, theme.accent);
+    ctx.restore();
+    y += fs2 * 1.1;
+  }
+  if (item.foot) {
+    ctx.globalAlpha *= clamp01((local - 0.4) / 0.4);
+    ctx.font = `400 ${26 * u}px ${withFallback("'Inter'", theme)}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.shadowColor = "rgba(0,0,0,0.5)";
+    ctx.shadowBlur = 8 * u;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(item.foot, cx, y + 16 * u, w * 0.6);
+  }
+  ctx.restore();
+}
+
+/** Chapter card: a big script word, a bold word in a frame, sparkles; the end card says "see you". */
+function drawChapter(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const local = time - item.start;
+  const outT = clamp01((item.end - time) / 0.3);
+  const text = item.text || (item.kind === "end" ? "see you" : "");
+  const [a1, a2] =
+    /\*/.test(text) || text.replace(/\*/g, "").length > 10 ? diarySplit(text) : [text, ""];
+  const cx = w / 2;
+  let y = (item.kind === "end" ? 700 : 640) * u;
+  const top0 = y;
+  // "luxe" entrance: fade up out of a slight blur
+  const luxe = (t: number, cy: number) => {
+    const e = easeOut(t);
+    ctx.globalAlpha *= clamp01(t * 1.6);
+    ctx.translate(0, (1 - e) * 26 * u);
+    ctx.translate(cx, cy);
+    ctx.scale(1.06 - 0.06 * e, 1.06 - 0.06 * e);
+    ctx.translate(-cx, -cy);
+  };
+  ctx.save();
+  ctx.globalAlpha = outT;
+  const small = item.kind === "chapter" ? item.small : "";
+  if (small) {
+    ctx.save();
+    popIn(ctx, local / 0.35, cx, y + 25 * u);
+    y += diaryPill(ctx, small, cx, y, u, theme, true) + 18 * u;
+    ctx.restore();
+  }
+  const fs1 = fitText(
+    ctx,
+    a1,
+    (s) => `400 ${s}px ${withFallback(SCRIPT_FONT, theme)}`,
+    150 * u,
+    w * 0.86,
+  );
+  ctx.save();
+  luxe(local / 0.6, y + fs1 * 0.55);
+  ctx.font = `400 ${fs1}px ${withFallback(SCRIPT_FONT, theme)}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = 26 * u;
+  ctx.shadowOffsetY = 2 * u;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillText(a1, cx, y + fs1 * 0.55);
+  ctx.restore();
+  y += fs1 * 1.05 + 4 * u;
+  if (a2) {
+    const fs2 = fitText(
+      ctx,
+      a2,
+      (s) => `800 ${s}px ${withFallback("'Inter'", theme)}`,
+      89 * u,
+      w * 0.62,
+    );
+    ctx.font = `800 ${fs2}px ${withFallback("'Inter'", theme)}`;
+    const tw = ctx.measureText(a2).width;
+    const boxW = tw + 44 * u;
+    const boxH = fs2 * 1.05 + 16 * u;
+    const circ = fs2 * 0.62 * 1.35;
+    const gap = 20 * u;
+    const rowW = circ + gap + boxW;
+    const left = cx - rowW / 2;
+    ctx.save();
+    luxe((local - 0.22) / 0.6, y + boxH / 2);
+    ctx.fillStyle = "#E9DCF2";
+    ctx.beginPath();
+    ctx.arc(left + circ / 2, y + boxH / 2, circ / 2, 0, Math.PI * 2);
+    ctx.fill();
+    sparkle(ctx, left + circ / 2, y + boxH / 2, circ * 0.45, DIARY_PURPLE);
+    const bx = left + circ + gap;
+    ctx.fillStyle = "rgba(40,36,52,0.38)";
+    ctx.fillRect(bx, y, boxW, boxH);
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 2 * u;
+    ctx.strokeRect(bx, y, boxW, boxH);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,0.3)";
+    ctx.shadowBlur = 14 * u;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(a2, bx + boxW / 2, y + boxH / 2);
+    ctx.restore();
+    y += boxH;
+  }
+  if (item.foot) {
+    ctx.save();
+    ctx.globalAlpha *= clamp01((local - 0.42) / 0.4);
+    ctx.font = `400 ${24 * u}px ${withFallback("'Inter'", theme)}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.shadowColor = "rgba(0,0,0,0.5)";
+    ctx.shadowBlur = 8 * u;
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.fillText(item.foot, cx, y + 22 * u, 640 * u);
+    ctx.restore();
+  }
+  // sparkles around, as on a 1080-wide frame
+  const ox = cx - 540 * u;
+  ctx.globalAlpha *= clamp01(local / 0.4);
+  for (const [x, yy, s, d] of [
+    [150, 40, 30, 0],
+    [880, 120, 40, 0.3],
+    [110, 330, 26, 0.6],
+    [900, 380, 30, 0.9],
+  ] as const) {
+    twinkle(ctx, ox + x * u, top0 + yy * u, s * u, local, d);
+  }
+  ctx.restore();
+}
+
+/** Numbered heading: "[2]" in a thin serif over the heading, cream. */
+function drawHead(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const local = time - item.start;
+  const outT = clamp01((item.end - time) / 0.3);
+  const cx = w / 2;
+  const top = 170 * u;
+  ctx.save();
+  ctx.globalAlpha = outT;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.shadowColor = "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = 6 * u;
+  ctx.shadowOffsetY = 1 * u;
+  ctx.fillStyle = DIARY_CREAM;
+  ctx.save();
+  ctx.globalAlpha *= clamp01(local / 0.4);
+  ctx.font = `400 ${50 * u}px ${withFallback(SERIF_FONT, theme)}`;
+  ctx.fillText(`[${item.num || "1"}]`, cx, top);
+  ctx.restore();
+  ctx.globalAlpha *= clamp01((local - 0.12) / 0.4);
+  const lines = item.text
+    .replace(/\*/g, "")
+    .split("\n")
+    .filter((l) => l.trim());
+  const fs = Math.min(
+    ...lines.map((l) => fitText(ctx, l, (s) => `400 ${s}px ${theme.font}`, 84 * u, w * 0.86)),
+    84 * u,
+  );
+  ctx.font = `400 ${fs}px ${theme.font}`;
+  lines.forEach((line, i) => ctx.fillText(line, cx, top + 66 * u + i * fs * 1.15));
+  ctx.restore();
+}
+
+/** White speech bubble beside the person, its tail toward them. */
+function drawBubble(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const local = time - item.start;
+  const outT = clamp01((item.end - time) / 0.25);
+  const right = item.pos === "right";
+  const fs = 36 * u;
+  const maxW = Math.min(600 * u, w * 0.8) - 56 * u;
+  const font = (weight: number) => `${weight} ${fs}px ${withFallback("'Inter'", theme)}`;
+  // wrap at spaces (Lao without spaces stays one line and shrinks)
+  ctx.font = font(600);
+  const words = item.text.replace(/\n/g, " ").split(/(\s+)/);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const next = line + word;
+    if (line.trim() && ctx.measureText(next.replace(/\*/g, "")).width > maxW) {
+      lines.push(line.trim());
+      line = word.trimStart();
+    } else line = next;
+  }
+  if (line.trim()) lines.push(line.trim());
+  const size = Math.min(
+    ...lines.map((l) =>
+      fitText(
+        ctx,
+        l.replace(/\*/g, ""),
+        (s) => `600 ${s}px ${withFallback("'Inter'", theme)}`,
+        fs,
+        maxW,
+      ),
+    ),
+    fs,
+  );
+  const lh = size * 1.25;
+  ctx.font = `600 ${size}px ${withFallback("'Inter'", theme)}`;
+  const textW = Math.max(...lines.map((l) => ctx.measureText(l.replace(/\*/g, "")).width), 10 * u);
+  const bw = textW + 56 * u;
+  const bh = lh * lines.length + 34 * u;
+  const top = 700 * u;
+  const left = right ? w - 110 * u - bw : 110 * u;
+  ctx.save();
+  ctx.globalAlpha = outT;
+  popIn(ctx, local / 0.32, right ? left + bw - 60 * u : left + 60 * u, top + bh);
+  ctx.shadowColor = "rgba(0,0,0,0.2)";
+  ctx.shadowBlur = 22 * u;
+  ctx.shadowOffsetY = 6 * u;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.roundRect(left, top, bw, bh, 30 * u);
+  ctx.fill();
+  // tail
+  const tx = right ? left + bw - 42 * u : left + 42 * u;
+  const dir = right ? -1 : 1;
+  ctx.beginPath();
+  ctx.moveTo(tx, top + bh - 6 * u);
+  ctx.lineTo(tx + dir * 34 * u, top + bh - 6 * u);
+  ctx.quadraticCurveTo(tx + dir * 6 * u, top + bh + 4 * u, tx - dir * 4 * u, top + bh + 18 * u);
+  ctx.quadraticCurveTo(tx + dir * 2 * u, top + bh + 4 * u, tx, top + bh - 6 * u);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  lines.forEach((l, i) => {
+    let x = left + 28 * u;
+    const y = top + 17 * u + lh * (i + 0.5);
+    for (const run of parseAccent(l)) {
+      ctx.font = `${run.accent ? 800 : 600} ${size}px ${withFallback("'Inter'", theme)}`;
+      ctx.fillStyle = "#1D1B20";
+      ctx.fillText(run.text, x, y);
+      x += ctx.measureText(run.text).width;
+    }
+  });
+  ctx.restore();
+}
+
+/** Menu tag: a pill with a sparkle badge ("ເມນູ :") and the dish under it. */
+function drawTag(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const local = time - item.start;
+  const outT = clamp01((item.end - time) / 0.3);
+  const cx = w / 2;
+  const top = 240 * u;
+  ctx.save();
+  ctx.globalAlpha = outT;
+  ctx.save();
+  popIn(ctx, local / 0.35, cx, top + 30 * u);
+  const ph = diaryPill(
+    ctx,
+    `${(item.small || "ເມນູ").replace(/\*/g, "")} :`,
+    cx,
+    top,
+    u,
+    theme,
+    false,
+    true,
+  );
+  ctx.restore();
+  if (item.text) {
+    ctx.globalAlpha *= clamp01((local - 0.18) / 0.4);
+    const text = item.text.replace(/\*/g, "");
+    const fs = fitText(ctx, text, (s) => `400 ${s}px ${theme.font}`, 72 * u, w * 0.86);
+    ctx.font = `400 ${fs}px ${theme.font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = 6 * u;
+    ctx.shadowOffsetY = 1 * u;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(text, cx, top + ph + 16 * u);
+  }
+  ctx.restore();
+}
+
 /** Draws every item on screen at `time` onto a w×h canvas. */
 export function drawTemplateItems(
   ctx: CanvasRenderingContext2D,
@@ -1109,8 +1668,16 @@ export function drawTemplateItems(
 ) {
   for (const item of itemsAt(items, time)) {
     ctx.save();
-    if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
+    const diary = theme.variant === "diary";
+    if (diary && (item.kind === "end" || item.kind === "chapter"))
+      drawChapter(ctx, w, h, item, theme, time);
+    else if (diary && item.kind === "title") drawDiaryTitle(ctx, w, h, item, theme, time);
+    else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
     else if (item.kind === "title") drawTitle(ctx, w, h, item, theme, time);
+    else if (item.kind === "chapter") drawChapter(ctx, w, h, item, theme, time);
+    else if (item.kind === "head") drawHead(ctx, w, h, item, theme, time);
+    else if (item.kind === "bubble") drawBubble(ctx, w, h, item, theme, time);
+    else if (item.kind === "tag") drawTag(ctx, w, h, item, theme, time);
     else if (item.kind === "bullets") drawBullets(ctx, w, h, item, theme, time);
     else if (item.kind === "bar") drawBar(ctx, w, h, item, theme, time);
     else if (item.kind === "comment") drawComment(ctx, w, h, item, theme, time);
@@ -1134,6 +1701,14 @@ export async function loadTemplateFont(theme: TemplateTheme): Promise<void> {
     document.fonts.load(`800 40px ${NUMBER_FONT}`, "0123456789"),
     document.fonts.load(`500 40px ${NUMBER_FONT}`, "abc"),
     document.fonts.load(`italic 700 40px 'Playfair Display'`, "abc"),
+    ...(theme.variant === "diary"
+      ? [
+          document.fonts.load(`400 40px ${SCRIPT_FONT}`, "abc"),
+          document.fonts.load(`700 40px ${HAND_FONT}`, "abc"),
+          document.fonts.load(`400 40px ${SERIF_FONT}`, "[1]"),
+          document.fonts.load(`600 40px 'Inter'`, "abc"),
+        ]
+      : []),
   ]).catch(() => undefined);
 }
 

@@ -163,6 +163,21 @@ export const templates: Template[] = [
     })),
   },
   {
+    id: "diary",
+    name: "Daily Diary",
+    use: "vlog ไดอารี่ สาย Pinterest ซับบางสีครีม ตัวเขียนน่ารัก",
+    cards: true,
+    build: style("diary", "Daily Diary", () => ({
+      // thin cream captions in the top third
+      fontWeight: 400,
+      size: 2.7,
+      posY: 27,
+      color: "#F6EEC8",
+      shadow: "small",
+      animation: "fade",
+    })),
+  },
+  {
     id: "vlog",
     name: "Vlog Minimal",
     use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
@@ -277,6 +292,16 @@ export function templateOf(
 
 /** Colours and font of the cards and labels, from a colour set and template. */
 export function templateTheme(look: TemplateLook, templateId = "podcast"): TemplateTheme {
+  if (templateId === "diary") {
+    return {
+      accent: look.accent,
+      ink: look.ink,
+      light: "#ECEBE7",
+      dark: "#121212",
+      font: PB,
+      variant: "diary",
+    };
+  }
   if (templateId === "glow") {
     // Pink Pop keeps its pink unless another colour set is picked
     return {
@@ -316,4 +341,5 @@ export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   top5: ["rank", "card", "title", "end"],
   sell: ["price", "feature", "cta", "card", "title", "end"],
   glow: ["mix", "card", "title", "end"],
+  diary: ["chapter", "head", "bubble", "tag", "title", "end"],
 };

@@ -3046,7 +3046,8 @@ function Studio() {
             templateId === "reply" ||
             templateId === "top5" ||
             templateId === "sell" ||
-            templateId === "glow"
+            templateId === "glow" ||
+            templateId === "diary"
               ? templateId
               : "podcast",
           duration: Math.max(1, duration),
@@ -3067,9 +3068,11 @@ function Studio() {
         ...suggested,
       ]);
       toast.success(
-        templateId === "glow"
-          ? `AI ใส่ป้ายคำ ${suggested.filter((i) => i.kind === "mix").length} ป้าย แก้ไขต่อได้เลย`
-          : `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
+        templateId === "diary"
+          ? `AI ใส่ชิ้นไดอารี่ ${suggested.filter((i) => ["chapter", "head", "bubble", "tag"].includes(i.kind)).length} ชิ้น แก้ไขต่อได้เลย`
+          : templateId === "glow"
+            ? `AI ใส่ป้ายคำ ${suggested.filter((i) => i.kind === "mix").length} ป้าย แก้ไขต่อได้เลย`
+            : `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "AI คิดการ์ดไม่สำเร็จ");

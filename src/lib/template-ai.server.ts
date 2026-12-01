@@ -9,7 +9,9 @@ import { ITEM_DURATION, type TemplateItem } from "./template-items";
 
 export const suggestInput = z.object({
   language: z.enum(["lo", "th", "en"]).default("lo"),
-  template: z.enum(["podcast", "explain", "reply", "top5", "sell", "glow"]).default("podcast"),
+  template: z
+    .enum(["podcast", "explain", "reply", "top5", "sell", "glow", "diary"])
+    .default("podcast"),
   duration: z
     .number()
     .min(1)
@@ -78,6 +80,19 @@ const reply = z.object({
       }),
     )
     .default([]),
+  diary: z
+    .array(
+      z.object({
+        at: z.number(),
+        kind: z.enum(["chapter", "head", "bubble", "tag"]),
+        small: z.string().optional(),
+        text: z.string(),
+        foot: z.string().optional(),
+        num: z.string().optional(),
+        side: z.enum(["left", "right"]).optional(),
+      }),
+    )
+    .default([]),
 });
 
 export function suggestPrompt(input: SuggestInput): string {
@@ -86,21 +101,24 @@ export function suggestPrompt(input: SuggestInput): string {
   const top5 = input.template === "top5";
   const sell = input.template === "sell";
   const glow = input.template === "glow";
+  const diary = input.template === "diary";
   return [
     explain
       ? `You edit short vertical teaching videos in ${LANGUAGE[input.language]} in the "Explainer" style: white and navy full-screen cards build the key idea word by word, and topic bullets list steps or points.`
       : `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
-    glow
-      ? 'Style "Pink Pop": the captions show one word at a time, and every 3 to 5 seconds a three-line keyword label pops in beside the speaker\'s head. Also return "mixes":[{"at":seconds,"l1":"1-3 small words","big":"1-2 words","l3":"1-3 words","pos":"right","script":false}]: one label every 3-5 s through the video (not in the first 3 s), at the caption start time when the idea is said; big = the single strongest word, shown huge in pink; l1/l3 are the words before and after it ("" if none); pos alternates "right" and "left" (sometimes "center"); script true for about one in three (italic serif lettering, for feelings or emphasis). In this mode return "cards":[] and no * marks.'
-      : sell
-        ? 'This video sells or reviews a product. Also return, when the speaker gives them: "price":{"at":seconds,"price":"99,000 ₭","old":"","sub":""} (the price exactly as said, with its currency; old = the price before a discount or ""; sub = a short condition like "today only" or ""); "features":[{"at":seconds,"items":["2-5 words","…"]}] (one list of 2-5 selling points, when the speaker lists them); "cta":{"at":seconds,"text":"2-3 words","sub":"…"} (the order button, near the end, e.g. "order now", sub how to order or ""). Use 2-4 cards only, never at the same time as the features list. Omit price if no price is said.'
-        : top5
-          ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
-          : reply
-            ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
-            : explain
-              ? "The speaker is full screen between cards."
-              : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
+    diary
+      ? 'Style "Daily Diary": a cute Pinterest / Gen Z vlog diary. title.small is a tiny pill like "my day"; title.text is the hook with one *word* (often a short English phrase) shown in handwriting. Also return "diary":[{"at":seconds,"kind":"chapter|head|bubble|tag","small":"…","text":"…","foot":"…","num":"","side":"left"}], 3 to 7 pieces through the video, not in the first 3 s: "chapter" when a new part of the day starts (small = a pill like "chapter 1" or "", text = 1-3 words with one *word* framed, e.g. "morning *routine*", foot = one short sentence or ""); "head" for numbered items or steps (num "1","2"…, text 1-4 words); "bubble" for a thought or a funny line the speaker says (text up to 10 words, side left or right); "tag" when food or a menu is shown (small "ເມນູ" or the label, text the dish). In this mode return "cards":[]. end.text is a short goodbye like "see you" with end.foot optional.'
+      : glow
+        ? 'Style "Pink Pop": the captions show one word at a time, and every 3 to 5 seconds a three-line keyword label pops in beside the speaker\'s head. Also return "mixes":[{"at":seconds,"l1":"1-3 small words","big":"1-2 words","l3":"1-3 words","pos":"right","script":false}]: one label every 3-5 s through the video (not in the first 3 s), at the caption start time when the idea is said; big = the single strongest word, shown huge in pink; l1/l3 are the words before and after it ("" if none); pos alternates "right" and "left" (sometimes "center"); script true for about one in three (italic serif lettering, for feelings or emphasis). In this mode return "cards":[] and no * marks.'
+        : sell
+          ? 'This video sells or reviews a product. Also return, when the speaker gives them: "price":{"at":seconds,"price":"99,000 ₭","old":"","sub":""} (the price exactly as said, with its currency; old = the price before a discount or ""; sub = a short condition like "today only" or ""); "features":[{"at":seconds,"items":["2-5 words","…"]}] (one list of 2-5 selling points, when the speaker lists them); "cta":{"at":seconds,"text":"2-3 words","sub":"…"} (the order button, near the end, e.g. "order now", sub how to order or ""). Use 2-4 cards only, never at the same time as the features list. Omit price if no price is said.'
+          : top5
+            ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
+            : reply
+              ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
+              : explain
+                ? "The speaker is full screen between cards."
+                : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
     "From the timed captions, return JSON only, in this shape:",
     '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"bullets":[],"end":{"text":"…","foot":"…"}}',
     "Rules:",
@@ -245,6 +263,28 @@ export function itemsFromReply(
       });
     }
   }
+  // Daily Diary: chapters, numbered headings, bubbles and menu tags, one at a time
+  let diaryEnd = titleEnd;
+  [...answer.diary]
+    .sort((a, b) => a.at - b.at)
+    .forEach((piece, i) => {
+      const text = clean(piece.text);
+      const start = Math.max(piece.at, diaryEnd + 0.3);
+      const end = Math.min(start + ITEM_DURATION[piece.kind], endStart);
+      if (!text || end - start < 1.2 || i >= 12) return;
+      diaryEnd = end;
+      items.push({
+        id: `ti-ai-diary-${i}`,
+        kind: piece.kind,
+        start: round(start),
+        end: round(end),
+        text: text.slice(0, piece.kind === "bubble" ? 90 : 40),
+        ...(clean(piece.small) ? { small: clean(piece.small).slice(0, 24) } : {}),
+        ...(clean(piece.foot) ? { foot: clean(piece.foot).slice(0, 80) } : {}),
+        ...(piece.kind === "head" ? { num: clean(piece.num).slice(0, 3) || "1" } : {}),
+        ...(piece.kind === "bubble" ? { pos: piece.side ?? (i % 2 ? "right" : "left") } : {}),
+      });
+    });
   // Pink Pop: keyword labels beside the head, every few seconds, never overlapping
   let mixEnd = titleEnd;
   [...answer.mixes]
