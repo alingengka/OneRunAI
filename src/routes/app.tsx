@@ -4448,6 +4448,8 @@ function Studio() {
                         time={t}
                         width={frameWidth}
                         height={frameHeight}
+                        onChange={setTemplateItems}
+                        interactive={!playing}
                         stack={
                           stackOn
                             ? {

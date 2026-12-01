@@ -43,6 +43,10 @@ export type TemplateItem = {
   /** mix (Pink Pop): which side of the person, and the big word's lettering */
   pos?: "left" | "center" | "right" | undefined;
   lettering?: "bold" | "script" | undefined;
+  /** moved by hand on the preview: offset as a fraction of the frame, and size */
+  dx?: number | undefined;
+  dy?: number | undefined;
+  scale?: number | undefined;
 };
 
 export type TemplateTheme = {
@@ -1657,6 +1661,117 @@ function drawTag(
   ctx.restore();
 }
 
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** Can be dragged and resized: everything but the full-screen cards. */
+export function isMovable(item: TemplateItem, theme: TemplateTheme): boolean {
+  if (item.kind === "card") return false;
+  if (item.kind === "end") return theme.variant === "diary";
+  return true;
+}
+
+const boundsCache = new Map<string, Box | null>();
+
+/** When the item has finished coming in (its bounds are measured there). */
+function settledTime(item: TemplateItem): number {
+  const t = item.start + (item.kind === "rank" ? RANK_CARD + 0.6 : 1.2);
+  return Math.max(item.start, Math.min(t, item.end - 0.35));
+}
+
+function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  return null;
+}
+
+/**
+ * Where the item sits before it is moved, once it has come in: drawn alone
+ * at a small size and measured from its pixels. Cached per item and frame size.
+ */
+export function itemBounds(
+  item: TemplateItem,
+  w: number,
+  h: number,
+  theme: TemplateTheme,
+): Box | null {
+  const { dx: _dx, dy: _dy, scale: _scale, ...shape } = item;
+  const key = JSON.stringify([shape, w, h, theme]);
+  if (boundsCache.has(key)) return boundsCache.get(key)!;
+  const k = Math.min(1, 320 / h);
+  const cw = Math.max(1, Math.round(w * k));
+  const ch = Math.max(1, Math.round(h * k));
+  const canvas = makeCanvas(cw, ch);
+  const ctx = canvas?.getContext("2d") as CanvasRenderingContext2D | null | undefined;
+  if (!ctx) return null;
+  ctx.scale(k, k);
+  drawItemShape(ctx, w, h, shape, theme, settledTime(item));
+  const data = ctx.getImageData(0, 0, cw, ch).data;
+  let x0 = cw;
+  let y0 = ch;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      if (data[(y * cw + x) * 4 + 3]! > 24) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  const box = x1 < 0 ? null : { x: x0 / k, y: y0 / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
+  if (boundsCache.size > 300) boundsCache.clear();
+  boundsCache.set(key, box);
+  return box;
+}
+
+/** The item's box on screen after it was moved and resized. */
+export function placedBounds(
+  item: TemplateItem,
+  w: number,
+  h: number,
+  theme: TemplateTheme,
+): Box | null {
+  const b = itemBounds(item, w, h, theme);
+  if (!b) return null;
+  const s = item.scale ?? 1;
+  const cx = b.x + b.w / 2 + (item.dx ?? 0) * w;
+  const cy = b.y + b.h / 2 + (item.dy ?? 0) * h;
+  return { x: cx - (b.w * s) / 2, y: cy - (b.h * s) / 2, w: b.w * s, h: b.h * s };
+}
+
+function drawItem(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  ctx.save();
+  const moved = (item.dx ?? 0) !== 0 || (item.dy ?? 0) !== 0 || (item.scale ?? 1) !== 1;
+  const fullScreen = item.kind === "rank" && time < item.start + RANK_CARD;
+  if (moved && !fullScreen && isMovable(item, theme)) {
+    const b = itemBounds(item, w, h, theme);
+    if (b) {
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      const s = item.scale ?? 1;
+      ctx.translate(cx + (item.dx ?? 0) * w, cy + (item.dy ?? 0) * h);
+      ctx.scale(s, s);
+      ctx.translate(-cx, -cy);
+    }
+  }
+  drawItemShape(ctx, w, h, item, theme, time);
+  ctx.restore();
+}
+
 /** Draws every item on screen at `time` onto a w×h canvas. */
 export function drawTemplateItems(
   ctx: CanvasRenderingContext2D,
@@ -1666,29 +1781,36 @@ export function drawTemplateItems(
   time: number,
   theme: TemplateTheme,
 ) {
-  for (const item of itemsAt(items, time)) {
-    ctx.save();
-    const diary = theme.variant === "diary";
-    if (diary && (item.kind === "end" || item.kind === "chapter"))
-      drawChapter(ctx, w, h, item, theme, time);
-    else if (diary && item.kind === "title") drawDiaryTitle(ctx, w, h, item, theme, time);
-    else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
-    else if (item.kind === "title") drawTitle(ctx, w, h, item, theme, time);
-    else if (item.kind === "chapter") drawChapter(ctx, w, h, item, theme, time);
-    else if (item.kind === "head") drawHead(ctx, w, h, item, theme, time);
-    else if (item.kind === "bubble") drawBubble(ctx, w, h, item, theme, time);
-    else if (item.kind === "tag") drawTag(ctx, w, h, item, theme, time);
-    else if (item.kind === "bullets") drawBullets(ctx, w, h, item, theme, time);
-    else if (item.kind === "bar") drawBar(ctx, w, h, item, theme, time);
-    else if (item.kind === "comment") drawComment(ctx, w, h, item, theme, time);
-    else if (item.kind === "rank") drawRank(ctx, w, h, item, theme, time);
-    else if (item.kind === "price") drawPrice(ctx, w, h, item, theme, time);
-    else if (item.kind === "feature") drawFeatures(ctx, w, h, item, theme, time);
-    else if (item.kind === "cta") drawCta(ctx, w, h, item, theme, time);
-    else if (item.kind === "mix") drawMix(ctx, w, h, item, theme, time);
-    else drawName(ctx, w, h, item, theme, time);
-    ctx.restore();
-  }
+  for (const item of itemsAt(items, time)) drawItem(ctx, w, h, item, theme, time);
+}
+
+function drawItemShape(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const diary = theme.variant === "diary";
+  if (diary && (item.kind === "end" || item.kind === "chapter"))
+    drawChapter(ctx, w, h, item, theme, time);
+  else if (diary && item.kind === "title") drawDiaryTitle(ctx, w, h, item, theme, time);
+  else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
+  else if (item.kind === "title") drawTitle(ctx, w, h, item, theme, time);
+  else if (item.kind === "chapter") drawChapter(ctx, w, h, item, theme, time);
+  else if (item.kind === "head") drawHead(ctx, w, h, item, theme, time);
+  else if (item.kind === "bubble") drawBubble(ctx, w, h, item, theme, time);
+  else if (item.kind === "tag") drawTag(ctx, w, h, item, theme, time);
+  else if (item.kind === "bullets") drawBullets(ctx, w, h, item, theme, time);
+  else if (item.kind === "bar") drawBar(ctx, w, h, item, theme, time);
+  else if (item.kind === "comment") drawComment(ctx, w, h, item, theme, time);
+  else if (item.kind === "rank") drawRank(ctx, w, h, item, theme, time);
+  else if (item.kind === "price") drawPrice(ctx, w, h, item, theme, time);
+  else if (item.kind === "feature") drawFeatures(ctx, w, h, item, theme, time);
+  else if (item.kind === "cta") drawCta(ctx, w, h, item, theme, time);
+  else if (item.kind === "mix") drawMix(ctx, w, h, item, theme, time);
+  else drawName(ctx, w, h, item, theme, time);
 }
 
 /** Loads the theme font so the first frames are not drawn in a fallback font. */
@@ -1710,6 +1832,8 @@ export async function loadTemplateFont(theme: TemplateTheme): Promise<void> {
         ]
       : []),
   ]).catch(() => undefined);
+  // measured before the font arrived
+  boundsCache.clear();
 }
 
 /* ------------------------------ Podcast Stack ------------------------------ */

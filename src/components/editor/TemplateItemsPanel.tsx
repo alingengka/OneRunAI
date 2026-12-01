@@ -3,7 +3,7 @@
  * card, the opening title, a name label and the end card.
  */
 import { useState } from "react";
-import { Crosshair, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Crosshair, Loader2, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -139,7 +139,8 @@ export function TemplateItemsPanel({
       <div>
         <p className="text-sm font-semibold">การ์ดและป้าย</p>
         <p className="text-xs text-muted-foreground">
-          การ์ดคำใหญ่จะเพิ่มตรงเวลาที่หยุดคลิปไว้ · ใส่ *คำ* เพื่อให้เป็นสีเน้น
+          การ์ดคำใหญ่จะเพิ่มตรงเวลาที่หยุดคลิปไว้ · ใส่ *คำ* เพื่อให้เป็นสีเน้น ·
+          หยุดคลิปแล้วลากป้ายบนจอเพื่อย้าย ลากมุมกรอบเพื่อย่อขยาย
         </p>
       </div>
       <Button
@@ -179,6 +180,19 @@ export function TemplateItemsPanel({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold">{ITEM_LABELS[item.kind]}</span>
             <div className="flex gap-1">
+              {(item.dx || item.dy || (item.scale ?? 1) !== 1) && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  aria-label="คืนตำแหน่งและขนาดเดิม"
+                  title="คืนตำแหน่งและขนาดเดิม"
+                  onClick={() => update(item.id, { dx: 0, dy: 0, scale: 1 })}
+                >
+                  <RotateCcw />
+                </Button>
+              )}
               <Button
                 type="button"
                 size="icon"
