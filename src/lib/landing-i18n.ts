@@ -45,6 +45,7 @@ export type LandingCopy = {
   login: string;
   signup: string;
   billingLink: string;
+  claudeLink: string;
   openApp: string;
   startFree: string;
   tryFree: (days: number) => string;
@@ -105,6 +106,7 @@ const th: LandingCopy = {
   login: "เข้าสู่ระบบ",
   signup: "สมัครใช้งาน",
   billingLink: "ชำระเงิน",
+  claudeLink: "ใช้กับ Claude",
   openApp: "เปิดแอป",
   startFree: "เริ่มฟรี",
   tryFree: (days) => `ทดลองใช้ฟรี ${days} วัน`,
@@ -235,6 +237,7 @@ const lo: LandingCopy = {
   login: "ເຂົ້າສູ່ລະບົບ",
   signup: "ສະໝັກໃຊ້ງານ",
   billingLink: "ຊຳລະເງິນ",
+  claudeLink: "ໃຊ້ກັບ Claude",
   openApp: "ເປີດແອັບ",
   startFree: "ເລີ່ມຟຣີ",
   tryFree: (days) => `ທົດລອງໃຊ້ຟຣີ ${days} ມື້`,
@@ -368,6 +371,7 @@ const en: LandingCopy = {
   login: "Log in",
   signup: "Sign up",
   billingLink: "Billing",
+  claudeLink: "Use with Claude",
   openApp: "Open app",
   startFree: "Start free",
   tryFree: (days) => `Try free for ${days} days`,

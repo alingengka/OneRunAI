@@ -13,8 +13,6 @@ export const Route = createFileRoute("/claude")({
         name: "description",
         content: "เชื่อม OneRunAI กับ Claude แล้วสั่งทำซับลาวจากคลิปได้ในแชท",
       },
-      // not announced yet
-      { name: "robots", content: "noindex" },
     ],
   }),
   component: ClaudePage,
@@ -23,7 +21,12 @@ export const Route = createFileRoute("/claude")({
 function ClaudePage() {
   const [url, setUrl] = useState("https://www.onerunai.com/api/mcp");
   const [copied, setCopied] = useState(false);
-  useEffect(() => setUrl(`${window.location.origin}/api/mcp`), []);
+  // Always the www address in production: a POST to the bare domain is redirected.
+  useEffect(() => {
+    if (/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) {
+      setUrl(`${window.location.origin}/api/mcp`);
+    }
+  }, []);
   const copy = async () => {
     await navigator.clipboard.writeText(url).catch(() => undefined);
     setCopied(true);
@@ -51,7 +54,7 @@ function ClaudePage() {
               แอป Claude บนคอม (Claude Desktop / Cowork) หรือ Claude Code — เพราะ Claude
               ต้องดึงเสียงจากคลิปในเครื่องก่อนส่ง
             </li>
-            <li>บัญชี Claude ของคุณเอง (แผนฟรีเพิ่มตัวเชื่อมได้ 1 ตัว)</li>
+            <li>บัญชี Claude ของคุณเอง</li>
           </ul>
         </section>
 

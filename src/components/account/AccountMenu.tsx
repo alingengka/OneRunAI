@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CreditCard, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { CreditCard, LogOut, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -45,6 +45,11 @@ export function AccountMenu() {
         <DropdownMenuItem asChild>
           <Link to="/billing">
             <CreditCard className="mr-2 h-4 w-4" /> แพ็กเกจและการชำระเงิน
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/claude">
+            <Sparkles className="mr-2 h-4 w-4" /> ใช้ OneRun กับ Claude
           </Link>
         </DropdownMenuItem>
         {data.isAdmin && (

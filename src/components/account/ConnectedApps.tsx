@@ -1,8 +1,9 @@
 /**
  * Apps (Claude) the customer allowed to use their OneRun account through the
- * connector, with a button to disconnect. Shows nothing when there are none.
+ * connector, with a button to disconnect; an invitation to connect when there are none.
  */
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +19,7 @@ export function ConnectedApps() {
   const disconnect = useServerFn(disconnectConnectedApp);
   const [apps, setApps] = useState<App[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -25,14 +27,30 @@ export function ConnectedApps() {
       .then((result) => {
         if (alive) setApps(result);
       })
-      // not set up yet, or signed out: nothing to show
-      .catch(() => undefined);
+      // signed out or offline: just the invitation
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoaded(true);
+      });
     return () => {
       alive = false;
     };
   }, [list]);
 
-  if (!apps.length) return null;
+  if (!loaded) return null;
+  if (!apps.length) {
+    return (
+      <section className="rounded-2xl border border-border bg-card p-4 text-sm">
+        <div className="font-medium">ใช้ OneRun กับ Claude</div>
+        <p className="mt-1 text-muted-foreground">
+          เชื่อมบัญชีนี้กับ Claude แล้วสั่งทำซับลาวจากคลิปในแชทได้เลย ใช้โควตาเดียวกับบนเว็บ
+        </p>
+        <Link to="/claude" className="mt-2 inline-block font-medium text-primary underline">
+          ดูวิธีเชื่อมต่อ
+        </Link>
+      </section>
+    );
+  }
 
   const revoke = async (app: App) => {
     setBusy(app.clientId);
