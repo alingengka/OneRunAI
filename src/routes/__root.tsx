@@ -36,12 +36,34 @@ function NotFoundComponent() {
   );
 }
 
+/**
+ * A page left open across a deploy asks for code files that the new version
+ * replaced. Only a full reload fixes that.
+ */
+const STALE_CODE =
+  /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk .* failed/i;
+
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const stale = STALE_CODE.test(String((error as Error | undefined)?.message ?? error));
   useEffect(() => {
+    if (stale) {
+      // reload once by itself; if it fails again within a minute, show the page
+      let last = 0;
+      try {
+        last = Number(sessionStorage.getItem("onerun-stale-reload") ?? 0);
+        sessionStorage.setItem("onerun-stale-reload", String(Date.now()));
+      } catch {
+        /* no storage: reload anyway, the guard is only against a loop */
+      }
+      if (Date.now() - last > 60_000) {
+        window.location.reload();
+        return;
+      }
+    }
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+  }, [error, stale]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -50,7 +72,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           This page didn't load
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          {stale
+            ? "เว็บเพิ่งอัปเดตเป็นเวอร์ชันใหม่ กด Try again เพื่อโหลดหน้าใหม่"
+            : "Something went wrong on our end. You can try refreshing or head back home."}
         </p>
         {/* in-app browsers (Facebook, LINE, TikTok…) cause most of these */}
         {typeof navigator !== "undefined" &&
@@ -66,6 +90,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
+              if (stale) {
+                window.location.reload();
+                return;
+              }
               router.invalidate();
               reset();
             }}
