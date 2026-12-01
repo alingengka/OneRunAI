@@ -3042,7 +3042,10 @@ function Studio() {
         data: {
           language: lang === "th" || lang === "en" ? lang : "lo",
           template:
-            templateId === "explain" || templateId === "reply" || templateId === "top5"
+            templateId === "explain" ||
+            templateId === "reply" ||
+            templateId === "top5" ||
+            templateId === "sell"
               ? templateId
               : "podcast",
           duration: Math.max(1, duration),

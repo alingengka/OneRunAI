@@ -9,7 +9,7 @@ import { ITEM_DURATION, type TemplateItem } from "./template-items";
 
 export const suggestInput = z.object({
   language: z.enum(["lo", "th", "en"]).default("lo"),
-  template: z.enum(["podcast", "explain", "reply", "top5"]).default("podcast"),
+  template: z.enum(["podcast", "explain", "reply", "top5", "sell"]).default("podcast"),
   duration: z
     .number()
     .min(1)
@@ -54,23 +54,38 @@ const reply = z.object({
   ranks: z
     .array(z.object({ at: z.number(), num: z.union([z.string(), z.number()]), name: z.string() }))
     .default([]),
+  price: z
+    .object({
+      at: z.number(),
+      price: z.string(),
+      old: z.string().optional(),
+      sub: z.string().optional(),
+    })
+    .optional(),
+  features: z
+    .array(z.object({ at: z.number(), items: z.array(z.string()).min(2).max(5) }))
+    .default([]),
+  cta: z.object({ at: z.number(), text: z.string(), sub: z.string().optional() }).optional(),
 });
 
 export function suggestPrompt(input: SuggestInput): string {
   const explain = input.template === "explain";
   const reply = input.template === "reply";
   const top5 = input.template === "top5";
+  const sell = input.template === "sell";
   return [
     explain
       ? `You edit short vertical teaching videos in ${LANGUAGE[input.language]} in the "Explainer" style: white and navy full-screen cards build the key idea word by word, and topic bullets list steps or points.`
       : `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
-    top5
-      ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
-      : reply
-        ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
-        : explain
-          ? "The speaker is full screen between cards."
-          : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
+    sell
+      ? 'This video sells or reviews a product. Also return, when the speaker gives them: "price":{"at":seconds,"price":"99,000 ₭","old":"","sub":""} (the price exactly as said, with its currency; old = the price before a discount or ""; sub = a short condition like "today only" or ""); "features":[{"at":seconds,"items":["2-5 words","…"]}] (one list of 2-5 selling points, when the speaker lists them); "cta":{"at":seconds,"text":"2-3 words","sub":"…"} (the order button, near the end, e.g. "order now", sub how to order or ""). Use 2-4 cards only, never at the same time as the features list. Omit price if no price is said.'
+      : top5
+        ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
+        : reply
+          ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
+          : explain
+            ? "The speaker is full screen between cards."
+            : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
     "From the timed captions, return JSON only, in this shape:",
     '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"bullets":[],"end":{"text":"…","foot":"…"}}',
     "Rules:",
@@ -167,6 +182,53 @@ export function itemsFromReply(
         tone: "dark",
       });
     });
+  }
+  // Sell & Review: price tag, selling points and the order button
+  const taken = () => items.filter((item) => item.kind === "card");
+  const clash = (a: number, b: number) => taken().some((c) => a < c.end && b > c.start);
+  if (answer.price && clean(answer.price.price)) {
+    const start = Math.max(answer.price.at, titleEnd);
+    const end = Math.min(start + ITEM_DURATION.price, endStart);
+    if (end - start >= 1.5 && !clash(start, end)) {
+      items.push({
+        id: "ti-ai-price",
+        kind: "price",
+        start: round(start),
+        end: round(end),
+        text: clean(answer.price.price).slice(0, 24),
+        ...(clean(answer.price.old) ? { small: clean(answer.price.old).slice(0, 24) } : {}),
+        ...(clean(answer.price.sub) ? { foot: clean(answer.price.sub) } : {}),
+      });
+    }
+  }
+  const features = answer.features[0];
+  if (features) {
+    const lines = features.items.map(clean).filter(Boolean).slice(0, 5);
+    const start = Math.max(features.at, titleEnd);
+    const end = Math.min(start + ITEM_DURATION.feature, endStart);
+    if (lines.length >= 2 && end - start >= 1.5 && !clash(start, end)) {
+      items.push({
+        id: "ti-ai-features",
+        kind: "feature",
+        start: round(start),
+        end: round(end),
+        text: lines.join("\n"),
+      });
+    }
+  }
+  if (answer.cta && clean(answer.cta.text)) {
+    const end = endStart;
+    const start = Math.max(titleEnd, Math.min(answer.cta.at, end - ITEM_DURATION.cta));
+    if (end - start >= 1.2 && !clash(start, end)) {
+      items.push({
+        id: "ti-ai-cta",
+        kind: "cta",
+        start: round(start),
+        end: round(end),
+        text: clean(answer.cta.text).slice(0, 30),
+        ...(clean(answer.cta.sub) ? { foot: clean(answer.cta.sub) } : {}),
+      });
+    }
   }
   if (answer.comment && clean(answer.comment.text)) {
     // the bubble stays the whole clip, under the cards; it takes the

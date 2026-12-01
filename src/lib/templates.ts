@@ -135,6 +135,19 @@ export const templates: Template[] = [
     })),
   },
   {
+    id: "sell",
+    name: "Sell & Review",
+    use: "ขายของ/รีวิว ป้ายราคา จุดเด่น ✓ ปุ่มสั่งซื้อ",
+    cards: true,
+    build: style("sell", "Sell & Review", (look) => ({
+      size: 3.9,
+      posY: 77,
+      animation: "pop",
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
+  {
     id: "vlog",
     name: "Vlog Minimal",
     use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
@@ -276,4 +289,5 @@ export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   stack: ["card", "title", "name", "end"],
   reply: ["comment", "card", "title", "end"],
   top5: ["rank", "card", "title", "end"],
+  sell: ["price", "feature", "cta", "card", "title", "end"],
 };

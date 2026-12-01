@@ -8,7 +8,17 @@
  */
 
 export type TemplateItemKind =
-  "card" | "title" | "name" | "end" | "bullets" | "bar" | "comment" | "rank";
+  | "card"
+  | "title"
+  | "name"
+  | "end"
+  | "bullets"
+  | "bar"
+  | "comment"
+  | "rank"
+  | "price"
+  | "feature"
+  | "cta";
 export type CardTone = "light" | "dark" | "accent";
 
 export type TemplateItem = {
@@ -50,6 +60,9 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   bar: "ป้ายหัวข้อเล็ก",
   comment: "กล่องคอมเมนต์",
   rank: "อันดับ",
+  price: "ป้ายราคา",
+  feature: "จุดเด่น ✓",
+  cta: "ปุ่มสั่งซื้อ",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -62,6 +75,9 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   bar: 3,
   comment: 6,
   rank: 8,
+  price: 4,
+  feature: 4.5,
+  cta: 3,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
@@ -75,8 +91,11 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
     bar: 3,
     comment: 4,
     rank: 5,
-    title: 6,
-    name: 7,
+    feature: 6,
+    price: 7,
+    cta: 8,
+    title: 9,
+    name: 10,
   };
   return items
     .filter((item) => time >= item.start && time < item.end)
@@ -517,6 +536,242 @@ function drawName(
   ctx.restore();
 }
 
+/** Sell & Review: a tilted price tag at the top right (old price struck out). */
+function drawPrice(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const inT = easeOut((time - item.start) / 0.34);
+  const outT = clamp01((item.end - time) / 0.22);
+  const big = h * 0.0625;
+  const old = h * 0.023;
+  const sub = h * 0.02;
+  ctx.font = `800 ${big}px ${NUMBER_FONT}`;
+  const priceText = item.text || "0";
+  let bigSize = big;
+  while (ctx.measureText(priceText).width > w * 0.5 && bigSize > big * 0.4) {
+    bigSize *= 0.92;
+    ctx.font = `800 ${bigSize}px ${NUMBER_FONT}`;
+  }
+  const priceW = ctx.measureText(priceText).width;
+  setFont(ctx, theme.font, old, 400);
+  const oldW = item.small ? ctx.measureText(item.small).width : 0;
+  setFont(ctx, theme.font, sub, 400);
+  const subW = item.foot ? ctx.measureText(item.foot.replace(/\*/g, "")).width : 0;
+  const padX = h * 0.021;
+  const boxW = Math.max(priceW, oldW, subW) + padX * 2;
+  const boxH =
+    h * 0.0094 +
+    (item.small ? old * 1.3 : 0) +
+    bigSize * 1.05 +
+    (item.foot ? sub * 1.4 + h * 0.004 : 0) +
+    h * 0.0135;
+  const right = w - w * 0.065;
+  const top = h * 0.135;
+  const cx = right - boxW / 2;
+  ctx.save();
+  ctx.globalAlpha = Math.min(inT, outT);
+  ctx.translate(cx, top + boxH / 2);
+  ctx.rotate((-4 * Math.PI) / 180);
+  ctx.scale(0.8 + 0.2 * inT, 0.8 + 0.2 * inT);
+  ctx.shadowColor = "rgba(0,0,0,0.3)";
+  ctx.shadowBlur = h * 0.017;
+  ctx.shadowOffsetY = h * 0.007;
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, h * 0.0156);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.fillStyle = theme.ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let y = -boxH / 2 + h * 0.0094;
+  if (item.small) {
+    setFont(ctx, theme.font, old, 400);
+    ctx.globalAlpha *= 0.6;
+    ctx.fillText(item.small, 0, y + old * 0.65);
+    const sw = ctx.measureText(item.small).width;
+    ctx.fillRect(-sw / 2, y + old * 0.62, sw, Math.max(1, old * 0.07));
+    ctx.globalAlpha /= 0.6;
+    y += old * 1.3;
+  }
+  ctx.font = `800 ${bigSize}px ${NUMBER_FONT}`;
+  ctx.fillText(priceText, 0, y + bigSize * 0.55);
+  y += bigSize * 1.05 + h * 0.004;
+  if (item.foot) {
+    drawLines(ctx, theme.font, item.foot, 0, y, {
+      size: sub,
+      weight: 400,
+      color: theme.ink,
+      accent: { color: theme.ink },
+      maxWidth: w * 0.5,
+    });
+  }
+  ctx.restore();
+}
+
+/** Sell & Review: selling points in white pills with a ✓, one more each beat. */
+function drawFeatures(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const list = item.text
+    .split(/\n|\s\/\s/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  if (!list.length) return;
+  const outT = clamp01((item.end - time) / 0.22);
+  const size = h * 0.027;
+  const tick = h * 0.03;
+  const padL = h * 0.0115;
+  const padR = h * 0.0156;
+  const pillH = Math.max(tick + h * 0.012, size * 1.9);
+  const gap = h * 0.0094;
+  const maxWidth = w * 0.6;
+  const x0 = w * 0.065;
+  const top = h * 0.125;
+  const beat = Math.max(0.3, ((item.end - item.start) * 0.55) / list.length);
+  list.forEach((text, i) => {
+    const appear = easeOut((time - item.start - i * beat) / 0.32);
+    if (appear <= 0) return;
+    const s = fitSize(ctx, theme.font, [text], size, 700, maxWidth - tick - padL - padR);
+    setFont(ctx, theme.font, s, 700);
+    const tw = ctx.measureText(text.replace(/\*/g, "")).width;
+    const boxW = padL + tick + h * 0.0083 + tw + padR;
+    const y = top + i * (pillH + gap);
+    const scale = 0.8 + 0.2 * appear;
+    ctx.save();
+    ctx.globalAlpha = Math.min(appear, outT);
+    ctx.translate(x0, y + pillH / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-x0, -(y + pillH / 2));
+    ctx.shadowColor = "rgba(0,0,0,0.22)";
+    ctx.shadowBlur = h * 0.012;
+    ctx.shadowOffsetY = h * 0.004;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.roundRect(x0, y, boxW, pillH, h * 0.0115);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    const cx = x0 + padL + tick / 2;
+    const cy = y + pillH / 2;
+    ctx.fillStyle = theme.accent;
+    ctx.beginPath();
+    ctx.arc(cx, cy, tick / 2, 0, Math.PI * 2);
+    ctx.fill();
+    // the tick mark, drawn so it never depends on a font having ✓
+    ctx.strokeStyle = theme.ink;
+    ctx.lineWidth = tick * 0.12;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - tick * 0.22, cy + tick * 0.02);
+    ctx.lineTo(cx - tick * 0.05, cy + tick * 0.18);
+    ctx.lineTo(cx + tick * 0.24, cy - tick * 0.16);
+    ctx.stroke();
+    drawLines(
+      ctx,
+      theme.font,
+      text,
+      x0 + padL + tick + h * 0.0083,
+      cy - s * 0.625,
+      {
+        size: s,
+        weight: 700,
+        color: theme.ink,
+        accent: { box: theme.accent, text: theme.ink },
+        maxWidth,
+      },
+      "left",
+    );
+    ctx.restore();
+  });
+}
+
+/** Sell & Review: an order button in the middle, pressed by a pointing hand. */
+function drawCta(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const t = time - item.start;
+  const inT = easeOut(t / 0.34);
+  const outT = clamp01((item.end - time) / 0.22);
+  // pressed at 0.9 s for 0.3 s, as Edit Center's aPress
+  const press = t > 0.9 && t < 1.2 ? Math.sin(((t - 0.9) / 0.3) * Math.PI) : 0;
+  const text = item.text || "ສັ່ງເລີຍ";
+  const size = h * 0.044;
+  const s = fitSize(ctx, theme.font, [text], size, 700, w * 0.7);
+  setFont(ctx, theme.font, s, 700);
+  const tw = ctx.measureText(text.replace(/\*/g, "")).width;
+  const padX = h * 0.042;
+  const boxW = tw + padX * 2;
+  const boxH = s * 1.75;
+  const cx = w / 2;
+  const top = h * 0.54;
+  ctx.save();
+  ctx.globalAlpha = Math.min(inT, outT);
+  const scale = (0.8 + 0.2 * inT) * (1 - 0.06 * press);
+  ctx.translate(cx, top + boxH / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -(top + boxH / 2));
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = h * 0.019;
+  ctx.shadowOffsetY = h * 0.007;
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.roundRect(cx - boxW / 2, top, boxW, boxH, boxH / 2);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  drawLines(ctx, theme.font, text, cx, top + boxH / 2 - s * 0.625, {
+    size: s,
+    weight: 700,
+    color: theme.ink,
+    accent: { color: theme.ink },
+    maxWidth: w * 0.7,
+  });
+  // the hand comes in at 0.3 s and taps
+  const hand = easeOut((t - 0.3) / 0.5);
+  if (hand > 0) {
+    ctx.save();
+    ctx.globalAlpha *= hand;
+    ctx.font = `${h * 0.057}px 'Apple Color Emoji', 'Noto Color Emoji', sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const hx = cx + boxW / 2 - h * 0.006;
+    const hy = top + boxH + h * 0.02 + (1 - hand) * h * 0.04 - press * h * 0.01;
+    ctx.fillText("👆", hx, hy);
+    ctx.restore();
+  }
+  ctx.restore();
+  if (item.foot) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(inT, outT);
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = h * 0.0063;
+    drawLines(ctx, theme.font, item.foot, cx, top + boxH + h * 0.05, {
+      size: h * 0.024,
+      weight: 700,
+      color: "#FFFFFF",
+      accent: { color: theme.accent },
+      maxWidth: w * 0.86,
+    });
+    ctx.restore();
+  }
+}
+
 /**
  * Top 5: a rank opens with a full-screen card (label, huge number, name),
  * then sits as a badge in the top left corner while it is talked about.
@@ -761,6 +1016,9 @@ export function drawTemplateItems(
     else if (item.kind === "bar") drawBar(ctx, w, h, item, theme, time);
     else if (item.kind === "comment") drawComment(ctx, w, h, item, theme, time);
     else if (item.kind === "rank") drawRank(ctx, w, h, item, theme, time);
+    else if (item.kind === "price") drawPrice(ctx, w, h, item, theme, time);
+    else if (item.kind === "feature") drawFeatures(ctx, w, h, item, theme, time);
+    else if (item.kind === "cta") drawCta(ctx, w, h, item, theme, time);
     else drawName(ctx, w, h, item, theme, time);
     ctx.restore();
   }

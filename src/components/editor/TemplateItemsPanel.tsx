@@ -68,6 +68,12 @@ function fresh(
         text: "ชื่ออันดับนี้",
         tone: "dark",
       };
+    case "price":
+      return { ...base, text: "99,000 ₭", small: "150,000 ₭", foot: "วันนี้เท่านั้น" };
+    case "feature":
+      return { ...base, text: "จุดเด่นข้อแรก\nจุดเด่นข้อสอง\nจุดเด่นข้อสาม" };
+    case "cta":
+      return { ...base, text: "ສັ່ງເລີຍ", foot: "ทักแชทได้เลย" };
     case "comment":
       // the whole clip: the comment stays while the person answers
       return {
@@ -186,15 +192,19 @@ export function TemplateItemsPanel({
               />
             </div>
           )}
-          {(item.kind === "card" || item.kind === "title") && (
+          {(item.kind === "card" || item.kind === "title" || item.kind === "price") && (
             <Input
               value={item.small ?? ""}
-              placeholder="บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
+              placeholder={
+                item.kind === "price"
+                  ? "ราคาเดิม (ขีดฆ่า, ไม่ใส่ก็ได้)"
+                  : "บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
+              }
               onChange={(e) => update(item.id, { small: e.target.value })}
               className="h-8 text-xs"
             />
           )}
-          {item.kind === "bullets" ? (
+          {item.kind === "bullets" || item.kind === "feature" ? (
             <textarea
               value={item.text}
               rows={3}
@@ -206,7 +216,15 @@ export function TemplateItemsPanel({
             <Input
               value={item.text}
               placeholder={
-                item.kind === "name" ? "ชื่อ" : item.kind === "comment" ? "คอมเมนต์" : "ข้อความหลัก"
+                item.kind === "name"
+                  ? "ชื่อ"
+                  : item.kind === "comment"
+                    ? "คอมเมนต์"
+                    : item.kind === "price"
+                      ? "ราคา เช่น 99,000 ₭"
+                      : item.kind === "cta"
+                        ? "ข้อความบนปุ่ม"
+                        : "ข้อความหลัก"
               }
               onChange={(e) => update(item.id, { text: e.target.value })}
               className="h-9 text-sm font-semibold"
@@ -222,7 +240,10 @@ export function TemplateItemsPanel({
               className="h-8 text-xs"
             />
           )}
-          {(item.kind === "card" || item.kind === "end") && (
+          {(item.kind === "card" ||
+            item.kind === "end" ||
+            item.kind === "price" ||
+            item.kind === "cta") && (
             <Input
               value={item.foot ?? ""}
               placeholder="บรรทัดเล็กด้านล่าง (ไม่ใส่ก็ได้)"
