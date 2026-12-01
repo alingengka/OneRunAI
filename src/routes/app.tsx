@@ -3967,16 +3967,26 @@ function Studio() {
                 toast.success(`ใช้สไตล์ ${preset.name}`);
                 const picked = templateOf(preset);
                 if (picked && templateById(picked.template)?.cards && !templateItems.length) {
-                  // a start: the opening title and the end card; big-word cards are added by the person
+                  // a start: the opening title (Reply Comment: the comment) and the
+                  // end card; big-word cards are added by the person
                   const end = Math.max(0, (duration || 10) - 2.5);
                   setTemplateItems([
-                    {
-                      id: "ti-title",
-                      kind: "title",
-                      start: 0,
-                      end: 2.8,
-                      text: "หัวข้อคลิป *สั้นๆ*",
-                    },
+                    picked.template === "reply"
+                      ? {
+                          id: "ti-comment",
+                          kind: "comment",
+                          start: 0,
+                          end: Math.round(Math.max(3, duration || 10) * 10) / 10,
+                          text: "พิมพ์คอมเมนต์ที่จะตอบ *ตรงนี้*",
+                          small: "ชื่อคนคอมเมนต์",
+                        }
+                      : {
+                          id: "ti-title",
+                          kind: "title",
+                          start: 0,
+                          end: 2.8,
+                          text: "หัวข้อคลิป *สั้นๆ*",
+                        },
                     {
                       id: "ti-end",
                       kind: "end",
