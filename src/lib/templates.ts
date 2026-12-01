@@ -109,6 +109,19 @@ export const templates: Template[] = [
     })),
   },
   {
+    id: "reply",
+    name: "Reply Comment",
+    use: "ตอบคอมเมนต์ กล่องคอมเมนต์ค้างบนจอ + การ์ดคำเน้น",
+    cards: true,
+    build: style("reply", "Reply Comment", (look) => ({
+      size: 3.9,
+      posY: 75,
+      animation: "pop",
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
+  {
     id: "vlog",
     name: "Vlog Minimal",
     use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
@@ -248,4 +261,5 @@ export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   podcast: ["card", "title", "name", "end"],
   explain: ["card", "bullets", "bar", "title", "end"],
   stack: ["card", "title", "name", "end"],
+  reply: ["comment", "card", "title", "end"],
 };

@@ -55,6 +55,15 @@ function fresh(kind: TemplateItemKind, now: number, duration: number): TemplateI
       return { ...base, text: "ข้อแรก\nข้อสอง\nข้อสาม" };
     case "bar":
       return { ...base, text: "หัวข้อ *สั้นๆ*" };
+    case "comment":
+      // the whole clip: the comment stays while the person answers
+      return {
+        ...base,
+        start: 0,
+        end: round(Math.max(length, duration)),
+        text: "พิมพ์คอมเมนต์ที่จะตอบ *ตรงนี้*",
+        small: "ชื่อคนคอมเมนต์",
+      };
   }
 }
 
@@ -159,15 +168,19 @@ export function TemplateItemsPanel({
           ) : (
             <Input
               value={item.text}
-              placeholder={item.kind === "name" ? "ชื่อ" : "ข้อความหลัก"}
+              placeholder={
+                item.kind === "name" ? "ชื่อ" : item.kind === "comment" ? "คอมเมนต์" : "ข้อความหลัก"
+              }
               onChange={(e) => update(item.id, { text: e.target.value })}
               className="h-9 text-sm font-semibold"
             />
           )}
-          {item.kind === "name" && (
+          {(item.kind === "name" || item.kind === "comment") && (
             <Input
               value={item.small ?? ""}
-              placeholder="บรรทัดใต้ชื่อ (ไม่ใส่ก็ได้)"
+              placeholder={
+                item.kind === "comment" ? "ชื่อคนคอมเมนต์" : "บรรทัดใต้ชื่อ (ไม่ใส่ก็ได้)"
+              }
               onChange={(e) => update(item.id, { small: e.target.value })}
               className="h-8 text-xs"
             />

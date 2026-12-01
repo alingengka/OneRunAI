@@ -9,7 +9,7 @@ import { ITEM_DURATION, type TemplateItem } from "./template-items";
 
 export const suggestInput = z.object({
   language: z.enum(["lo", "th", "en"]).default("lo"),
-  template: z.enum(["podcast", "explain"]).default("podcast"),
+  template: z.enum(["podcast", "explain", "reply"]).default("podcast"),
   duration: z
     .number()
     .min(1)
@@ -50,17 +50,21 @@ const reply = z.object({
   bullets: z
     .array(z.object({ at: z.number(), items: z.array(z.string()).min(2).max(6) }))
     .default([]),
+  comment: z.object({ name: z.string().optional(), text: z.string() }).optional(),
 });
 
 export function suggestPrompt(input: SuggestInput): string {
   const explain = input.template === "explain";
+  const reply = input.template === "reply";
   return [
     explain
       ? `You edit short vertical teaching videos in ${LANGUAGE[input.language]} in the "Explainer" style: white and navy full-screen cards build the key idea word by word, and topic bullets list steps or points.`
       : `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
-    explain
-      ? "The speaker is full screen between cards."
-      : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
+    reply
+      ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
+      : explain
+        ? "The speaker is full screen between cards."
+        : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
     "From the timed captions, return JSON only, in this shape:",
     '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"bullets":[],"end":{"text":"…","foot":"…"}}',
     "Rules:",
@@ -123,6 +127,20 @@ export function itemsFromReply(raw: string, duration: number): TemplateItem[] {
     });
     last = end;
     if (items.filter((item) => item.kind === "card").length >= 8) break;
+  }
+  if (answer.comment && clean(answer.comment.text)) {
+    // the bubble stays the whole clip, under the cards; it takes the
+    // title's place at the top
+    const title = items.findIndex((item) => item.kind === "title");
+    if (title >= 0) items.splice(title, 1);
+    items.unshift({
+      id: "ti-comment",
+      kind: "comment",
+      start: 0,
+      end: round(duration),
+      text: clean(answer.comment.text),
+      ...(clean(answer.comment.name) ? { small: clean(answer.comment.name) } : {}),
+    });
   }
   const busy = items.filter((item) => item.kind === "card");
   for (const [i, list] of [...answer.bullets].sort((a, b) => a.at - b.at).entries()) {

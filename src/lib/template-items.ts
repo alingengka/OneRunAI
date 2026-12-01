@@ -7,7 +7,7 @@
  * caption words. `*word*` marks an accent word.
  */
 
-export type TemplateItemKind = "card" | "title" | "name" | "end" | "bullets" | "bar";
+export type TemplateItemKind = "card" | "title" | "name" | "end" | "bullets" | "bar" | "comment";
 export type CardTone = "light" | "dark" | "accent";
 
 export type TemplateItem = {
@@ -45,6 +45,7 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   end: "การ์ดปิดท้าย",
   bullets: "หัวข้อย่อย",
   bar: "ป้ายหัวข้อเล็ก",
+  comment: "กล่องคอมเมนต์",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -55,6 +56,7 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   end: 2.5,
   bullets: 4,
   bar: 3,
+  comment: 6,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
@@ -66,8 +68,9 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
     end: 1,
     bullets: 2,
     bar: 3,
-    title: 4,
-    name: 5,
+    comment: 4,
+    title: 5,
+    name: 6,
   };
   return items
     .filter((item) => time >= item.start && time < item.end)
@@ -503,6 +506,97 @@ function drawName(
   ctx.restore();
 }
 
+/** The comment being answered: a white speech bubble that stays on screen. */
+function drawComment(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const inT = easeOut((time - item.start) / 0.34);
+  const outT = clamp01((item.end - time) / 0.22);
+  const name = (item.small || "").replace(/^@/, "").trim();
+  const thai = /[\u0E00-\u0E7F]/.test(item.text + name);
+  const head = `${thai ? "ตอบกลับ" : "ຕອບກັບ"} @${name || (thai ? "ผู้ติดตาม" : "ຜູ້ຕິດຕາມ")}`;
+  const size = h * 0.029;
+  const headSize = h * 0.0177;
+  const avatar = h * 0.028;
+  const padX = h * 0.0177;
+  const padTop = h * 0.0125;
+  const padBottom = h * 0.0156;
+  const maxText = w * 0.76 - padX * 2;
+  const st: LineStyle = {
+    size,
+    weight: 700,
+    color: theme.ink,
+    accent: { box: theme.accent, text: theme.ink },
+    maxWidth: maxText,
+  };
+  // wrap the comment into lines that fit the bubble
+  const words = item.text.split(/(\s+)/).filter(Boolean);
+  setFont(ctx, theme.font, size, 700);
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const next = current + word;
+    if (current.trim() && ctx.measureText(next.replace(/\*/g, "")).width > maxText) {
+      lines.push(current.trim());
+      current = word.trimStart();
+    } else current = next;
+  }
+  if (current.trim()) lines.push(current.trim());
+  const text = lines.slice(0, 4).join("\n");
+  const textW = Math.max(
+    ...text.split("\n").map((l) => ctx.measureText(l.replace(/\*/g, "")).width),
+    1,
+  );
+  setFont(ctx, theme.font, headSize, 400);
+  const headW = avatar + h * 0.0073 + ctx.measureText(head).width;
+  const textH = blockHeight(ctx, theme.font, text, st);
+  const boxW = Math.min(w * 0.76, Math.max(textW, headW) + padX * 2);
+  const boxH = padTop + avatar + h * 0.004 + textH + padBottom;
+  const x = w * 0.065;
+  const top = h * 0.12;
+  ctx.save();
+  ctx.globalAlpha = Math.min(inT, outT);
+  // pops from the tail, at the bottom left
+  const scale = 0.85 + 0.15 * inT;
+  ctx.translate(x, top + boxH);
+  ctx.scale(scale, scale);
+  ctx.translate(-x, -(top + boxH));
+  ctx.shadowColor = "rgba(0,0,0,0.28)";
+  ctx.shadowBlur = h * 0.012;
+  ctx.shadowOffsetY = h * 0.004;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.roundRect(x, top, boxW, boxH, h * 0.0156);
+  ctx.moveTo(x + h * 0.024, top + boxH - 1);
+  ctx.lineTo(x + h * 0.024, top + boxH + h * 0.0135);
+  ctx.lineTo(x + h * 0.046, top + boxH - 1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  const ay = top + padTop + avatar / 2;
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.arc(x + padX + avatar / 2, ay, avatar / 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = theme.ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  setFont(ctx, theme.font, avatar * 0.55, 700);
+  ctx.fillText([...(name || "?")][0] ?? "?", x + padX + avatar / 2, ay);
+  ctx.textAlign = "left";
+  ctx.globalAlpha *= 0.65;
+  setFont(ctx, theme.font, headSize, 400);
+  ctx.fillText(head, x + padX + avatar + h * 0.0073, ay);
+  ctx.globalAlpha /= 0.65;
+  drawLines(ctx, theme.font, text, x + padX, top + padTop + avatar + h * 0.004, st, "left");
+  ctx.restore();
+}
+
 /** Draws every item on screen at `time` onto a w×h canvas. */
 export function drawTemplateItems(
   ctx: CanvasRenderingContext2D,
@@ -518,6 +612,7 @@ export function drawTemplateItems(
     else if (item.kind === "title") drawTitle(ctx, w, h, item, theme, time);
     else if (item.kind === "bullets") drawBullets(ctx, w, h, item, theme, time);
     else if (item.kind === "bar") drawBar(ctx, w, h, item, theme, time);
+    else if (item.kind === "comment") drawComment(ctx, w, h, item, theme, time);
     else drawName(ctx, w, h, item, theme, time);
     ctx.restore();
   }
