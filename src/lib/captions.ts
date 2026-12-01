@@ -863,11 +863,46 @@ export function alignWordsToSegments(text: string, segments: Segment[], duration
 /** Zero-length token that forces a manual line break inside a caption group. */
 export const LINE_BREAK = "\u2028";
 
+/**
+ * A pause this long inside a caption line hides the line until the next word
+ * (no caption on screen while nobody speaks). Shorter pauses keep it up, so
+ * it does not flicker between words.
+ */
+export const CAPTION_PAUSE = 0.6;
+
+/**
+ * Whether a caption line is on screen at `time`: inside it, and not in a pause.
+ * `quiet` are stretches where the sound has no speech (from the audio): a line
+ * hides there even when a word's time was stretched over the silence, unless
+ * a word of the line starts inside that stretch (soft speech the sound check missed).
+ */
+export function captionShowsAt(
+  group: CaptionGroup,
+  time: number,
+  pad = 0.02,
+  quiet?: { start: number; end: number }[],
+): boolean {
+  if (time < group.start - pad || time > group.end + pad) return false;
+  const spoken = group.words.filter((w) => w.text !== LINE_BREAK);
+  if (quiet?.length) {
+    const gap = quiet.find((q) => time > q.start && time < q.end);
+    if (gap && !spoken.some((w) => w.start > gap.start && w.start < gap.end)) return false;
+  }
+  for (let i = 0; i < spoken.length; i++) {
+    const word = spoken[i]!;
+    const next = spoken[i + 1];
+    if (time <= word.end + pad) return true;
+    if (next && time < next.start - pad) return next.start - word.end < CAPTION_PAUSE;
+  }
+  return true;
+}
+
 export function groupWords(words: Word[], perGroup: number): CaptionGroup[] {
   const size = Math.max(1, Math.min(8, Math.round(perGroup)));
   const groups: CaptionGroup[] = [];
   let current: Word[] = [];
   let counted = 0;
+  let lastEnd = -Infinity;
 
   const flush = () => {
     const visible = current.filter((w) => w.text !== LINE_BREAK);
@@ -883,8 +918,11 @@ export function groupWords(words: Word[], perGroup: number): CaptionGroup[] {
   };
 
   for (const word of words) {
+    // a pause starts a new line, as in sentence mode
+    if (word.text !== LINE_BREAK && counted > 0 && word.start - lastEnd >= 0.45) flush();
     current.push(word);
     if (word.text === LINE_BREAK) continue;
+    lastEnd = word.end;
     counted++;
     if (counted >= size) flush();
   }

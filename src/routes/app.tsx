@@ -78,6 +78,7 @@ import {
   baseStyle,
   assignClipIds,
   groupCaptions,
+  captionShowsAt,
   joinCaptionWords,
   newClipId,
   type CaptionGroup,
@@ -92,6 +93,7 @@ import {
   buildAsrChunks,
   decodeAudioFromFile,
   defaultSilenceOptions,
+  detectQuiet,
   detectSpeechSegments,
   encodeSegmentsWav16k,
   encodeWav16k,
@@ -351,6 +353,8 @@ function Studio() {
    *  ถ้าปนกัน การกด "สร้างซับด้วย AI" ซ้ำจะสร้าง chunk จากช่วงที่ถูกขยาย/รวมไปแล้ว
    *  ทำให้บริบทที่ส่งเข้าโมเดลเพี้ยนและความแม่นยำตก */
   const analysisSegmentsRef = useRef<Segment[]>([]);
+  /** where nobody speaks in the sound (no caption there), measured from the audio */
+  const [quiet, setQuiet] = useState<Segment[]>([]);
   /** งานวิเคราะห์เสียงที่กำลังทำอยู่ของไฟล์ล่าสุด — ปุ่มถอดเสียงต้องรอให้เสร็จก่อน */
   const analysisPromiseRef = useRef<Promise<unknown> | null>(null);
   /** ระดับเสียงรบกวนพื้นหลังของคลิป ใช้เป็น threshold ของ noise gate ตอน export */
@@ -777,10 +781,12 @@ function Studio() {
       segmentCount: segments.length,
       segments,
       speechSegments: analysisSegmentsRef.current,
+      quiet,
       outputSegments,
       stickers,
     };
   }, [
+    quiet,
     visibleWords,
     groups,
     textGroups,
@@ -938,6 +944,21 @@ function Studio() {
     return () => cancelAnimationFrame(raf);
   }, [outputSegments, silences, clock]);
 
+  /** Where nobody speaks in the sound, without changing the cuts (a reopened project). */
+  const measureSpeech = useCallback(async (target: File) => {
+    try {
+      let buffer = audioBufferRef.current;
+      if (!buffer) {
+        buffer = await decodeAudioFromFile(target);
+        audioBufferRef.current = buffer;
+        setPeaks(computePeaks(buffer));
+      }
+      setQuiet(detectQuiet(buffer));
+    } catch {
+      /* no sound to read: captions follow the words only */
+    }
+  }, []);
+
   const analyze = useCallback(async (target: File, thresholdDb: number, minSil: number) => {
     setAnalyzing(true);
     try {
@@ -955,6 +976,7 @@ function Studio() {
       const segs = smoothSpeechSegments(detected, buffer.duration);
       if (!segs.length) throw new Error("ไม่พบช่วงเสียงพูด ลองลดค่าความไวเสียง");
       analysisSegmentsRef.current = segs;
+      setQuiet(detectQuiet(buffer));
       setSegments(segs);
       setDuration((d) => d || buffer!.duration);
       return { buffer, segs };
@@ -1055,6 +1077,7 @@ function Studio() {
     // ไฟล์ใหม่ต้องไม่ใช้ผลวิเคราะห์ของไฟล์เก่า ไม่งั้นการกดถอดเสียงทันที
     // จะได้ช่วงพูดของคลิปก่อนหน้า → ซับออกมาไม่ครบ
     analysisSegmentsRef.current = [];
+    setQuiet([]);
     measuredTimingRef.current = [];
     setFile(f);
     setVideoUrl((prev) => {
@@ -1090,6 +1113,9 @@ function Studio() {
     setTime(0);
     if (preserveRestored) {
       analysisPromiseRef.current = null;
+      // the saved cuts stay; only learn where the sound has speech, so
+      // captions hide where nobody speaks in a reopened project too
+      void measureSpeech(f);
       return;
     }
     const pending = analyze(f, threshold, minSilence).catch(() => undefined);
@@ -2357,6 +2383,7 @@ function Studio() {
     void runJob("เรนเดอร์วิดีโอพร้อมซับ", async (signal, onProgress) => {
       const shared = {
         smoothCuts: true,
+        quiet,
         sourceAudio: audioBufferRef.current,
         onStage: (note: string | null) => setJob((current) => current && { ...current, note }),
         transitions,
@@ -4267,7 +4294,7 @@ function Studio() {
                       {(() => {
                         // Every visible clip: the caption line, then free texts on top.
                         const line = captionsOn
-                          ? groups.find((g) => t >= g.start && t <= g.end)
+                          ? groups.find((g) => captionShowsAt(g, t, 0, quiet))
                           : undefined;
                         const visible = [
                           ...(line

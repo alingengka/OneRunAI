@@ -23,6 +23,7 @@ import {
   emphasizedWeight,
   needsSpace,
   balancedSplitIndex,
+  captionShowsAt,
   isKeyword,
   splitEmphasis,
   shadowBlur,
@@ -223,6 +224,8 @@ export function findWindow<T extends { start: number; end: number }>(list: T[], 
 }
 
 export type BurnRenderOptions = {
+  /** stretches with no speech in the sound: no caption line there */
+  quiet?: Segment[] | undefined;
   captions?: boolean | undefined;
   smoothCuts?: boolean | undefined;
   scenes?: MotionScene[] | undefined;
@@ -703,7 +706,8 @@ export function createBurnRenderer(
       if (group.start - 0.02 > time) break;
       if (time > group.end + 0.02) continue;
       if (group.free) free.push(group);
-      else line = group;
+      // a pause inside the line, or no speech in the sound, hides it (as in the preview)
+      else line = captionShowsAt(group, time, 0.02, options.quiet) ? group : null;
     }
     if (line) painterFor(line)(line, time);
     for (const group of free) painterFor(group)(group, time);

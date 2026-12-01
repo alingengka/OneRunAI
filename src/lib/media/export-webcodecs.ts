@@ -483,6 +483,8 @@ export async function exportWebCodecsVideo(
   onProgress?: Progress,
   options: {
     smoothCuts?: boolean;
+    /** stretches with no speech: no caption line there */
+    quiet?: { start: number; end: number }[];
     /** the clip's audio as the editor already decoded it (saves reading the file again) */
     sourceAudio?: AudioBuffer | null;
     /** a note for the person about a slow step in progress (null when it ends) */
@@ -653,6 +655,7 @@ export async function exportWebCodecsVideo(
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
       captions: options.captions,
       smoothCuts: options.smoothCuts,
+      quiet: options.quiet,
       transitions: options.transitions,
       segments,
       scenes: options.scenes,

@@ -216,6 +216,72 @@ export function detectSpeechSegments(buffer: AudioBuffer, opts: SilenceOptions):
 }
 
 /**
+ * Stretches where nobody speaks, for hiding captions: quieter than this
+ * clip's own speech by `dropDb` for at least `minLength` seconds. Measured
+ * against the clip's speech level (not its loudest moment), so a breath or
+ * room tone after the last word counts as quiet, while soft words do not.
+ */
+export function detectQuiet(buffer: AudioBuffer, dropDb = 14, minLength = 0.45): Segment[] {
+  const sr = buffer.sampleRate;
+  const win = Math.max(256, Math.floor(sr * 0.025));
+  const hop = Math.max(128, Math.floor(sr * 0.01));
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
+    buffer.getChannelData(i),
+  );
+  // speech band only: a 4 kHz low-pass, so hiss or a fan in a pause does not count as talk
+  const mono = new Float32Array(buffer.length);
+  const w0 = (2 * Math.PI * Math.min(4000, sr / 2.2)) / sr;
+  const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
+  const cos = Math.cos(w0);
+  const a0 = 1 + alpha;
+  const b0 = (1 - cos) / 2 / a0;
+  const b1 = (1 - cos) / a0;
+  const a1 = (-2 * cos) / a0;
+  const a2 = (1 - alpha) / a0;
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < buffer.length; i++) {
+    let v = 0;
+    for (const ch of channels) v += ch[i]!;
+    v /= channels.length;
+    const y = b0 * v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = v;
+    y2 = y1;
+    y1 = y;
+    mono[i] = y;
+  }
+  const dbs: number[] = [];
+  for (let i = 0; i + win < buffer.length; i += hop) {
+    let sum = 0;
+    for (let j = i; j < i + win; j++) sum += mono[j]! * mono[j]!;
+    dbs.push(20 * Math.log10(Math.sqrt(sum / win) + 1e-9));
+  }
+  if (!dbs.length) return [];
+  const sorted = [...dbs].sort((a, b) => a - b);
+  const level = sorted[Math.floor(sorted.length * 0.7)]!;
+  const threshold = level - dropDb;
+  const step = hop / sr;
+  const quiet: Segment[] = [];
+  let start = -1;
+  const close = (end: number) => {
+    if (start >= 0 && (end - start) * step >= minLength) {
+      quiet.push({ start: start * step + 0.03, end: end * step - 0.03 });
+    }
+    start = -1;
+  };
+  dbs.forEach((db, i) => {
+    if (db < threshold) {
+      if (start < 0) start = i;
+    } else close(i);
+  });
+  close(dbs.length);
+  return quiet;
+}
+
+/**
  * Prevent choppy edits by joining tiny pauses (breaths and gaps between words)
  * and keeping a small amount of room around each spoken phrase.
  */
