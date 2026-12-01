@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { groupCaptions, type Word } from "@/lib/captions";
 import { createBurnRenderer, ensureCaptionFonts } from "@/lib/media/burn-render";
 import { loadTemplateFont, type TemplateItem } from "@/lib/template-items";
-import { templateById, templateTheme, type TemplateLook } from "@/lib/templates";
+import { templateById, templates, templateTheme, type TemplateLook } from "@/lib/templates";
 
 type Lang = "lo" | "th" | "en";
 
@@ -203,11 +203,236 @@ function sample(templateId: string, lang: Lang): { items: TemplateItem[]; still:
 }
 
 /** A soft studio backdrop with a person's outline, so labels read as on a real clip. */
+type Hair = "bob" | "long" | "bun" | "short" | "curly" | "cap" | "pony";
+type Person = {
+  room: [string, string];
+  skin: string;
+  hair: string;
+  style: Hair;
+  shirt: string;
+  glasses?: boolean;
+  earrings?: string;
+};
+
+/** OneRun's own cast for the samples: one per template, all different. */
+const CAST: Person[] = [
+  {
+    room: ["#F3D9C4", "#C98F7A"],
+    skin: "#F1C7A5",
+    hair: "#2B1D17",
+    style: "bob",
+    shirt: "#B5654A",
+    earrings: "#F2C14E",
+  },
+  {
+    room: ["#CFE3F2", "#6F8FB0"],
+    skin: "#D9A47F",
+    hair: "#141414",
+    style: "short",
+    shirt: "#2F3B52",
+    glasses: true,
+  },
+  {
+    room: ["#F6E1EA", "#B9879E"],
+    skin: "#F4D0B5",
+    hair: "#6B3E26",
+    style: "long",
+    shirt: "#E86A92",
+  },
+  {
+    room: ["#E5EDD9", "#7E9873"],
+    skin: "#B97E5C",
+    hair: "#1E1410",
+    style: "curly",
+    shirt: "#F2E6C9",
+  },
+  {
+    room: ["#FFF0CC", "#D9A441"],
+    skin: "#EDC09B",
+    hair: "#3A2418",
+    style: "bun",
+    shirt: "#3D7BD9",
+    glasses: true,
+  },
+  {
+    room: ["#E7E1F7", "#8C7BC2"],
+    skin: "#C9926D",
+    hair: "#191919",
+    style: "cap",
+    shirt: "#111111",
+  },
+  {
+    room: ["#8FBFB8", "#2F6B64"],
+    skin: "#F0C9A8",
+    hair: "#B0713F",
+    style: "pony",
+    shirt: "#FFD25E",
+    earrings: "#FFFFFF",
+  },
+  {
+    room: ["#F5E3D3", "#A7775A"],
+    skin: "#8E5B3E",
+    hair: "#0F0B09",
+    style: "short",
+    shirt: "#C8553D",
+  },
+];
+
+/** A flat illustrated person in a soft room, filling a 9:16 canvas. */
+function drawPerson(ctx: CanvasRenderingContext2D, w: number, h: number, p: Person) {
+  const cx = w / 2;
+  const bg = ctx.createLinearGradient(0, 0, w * 0.3, h);
+  bg.addColorStop(0, p.room[0]);
+  bg.addColorStop(1, p.room[1]);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  // a window light and a shelf line, softly
+  ctx.fillStyle = "rgba(255,255,255,0.18)";
+  ctx.beginPath();
+  ctx.roundRect(w * 0.62, h * 0.08, w * 0.3, h * 0.22, w * 0.03);
+  ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,0.06)";
+  ctx.fillRect(0, h * 0.36, w * 0.3, h * 0.008);
+  const headY = h * 0.42;
+  const rx = w * 0.135;
+  const ry = h * 0.098;
+  // hair behind the head
+  ctx.fillStyle = p.hair;
+  if (p.style === "long") {
+    ctx.beginPath();
+    ctx.roundRect(cx - rx * 1.25, headY - ry * 0.9, rx * 2.5, ry * 2.6, rx);
+    ctx.fill();
+  } else if (p.style === "bob") {
+    ctx.beginPath();
+    ctx.roundRect(cx - rx * 1.22, headY - ry * 1.05, rx * 2.44, ry * 1.95, [
+      rx,
+      rx,
+      rx * 0.35,
+      rx * 0.35,
+    ]);
+    ctx.fill();
+  } else if (p.style === "pony") {
+    ctx.beginPath();
+    ctx.ellipse(cx + rx * 1.15, headY + ry * 0.2, rx * 0.35, ry * 0.9, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // body
+  ctx.fillStyle = p.skin;
+  ctx.fillRect(cx - rx * 0.42, headY + ry * 0.6, rx * 0.84, ry * 0.9);
+  ctx.fillStyle = p.shirt;
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.44, h);
+  ctx.bezierCurveTo(cx - w * 0.44, h * 0.66, cx - w * 0.3, h * 0.6, cx - rx * 0.5, h * 0.6);
+  ctx.lineTo(cx + rx * 0.5, h * 0.6);
+  ctx.bezierCurveTo(cx + w * 0.3, h * 0.6, cx + w * 0.44, h * 0.66, cx + w * 0.44, h);
+  ctx.closePath();
+  ctx.fill();
+  // collar
+  ctx.fillStyle = p.skin;
+  ctx.beginPath();
+  ctx.moveTo(cx - rx * 0.5, h * 0.6);
+  ctx.lineTo(cx, h * 0.645);
+  ctx.lineTo(cx + rx * 0.5, h * 0.6);
+  ctx.fill();
+  // head
+  ctx.beginPath();
+  ctx.ellipse(cx, headY, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // face: eyes, blush, smile
+  ctx.fillStyle = "#2A1E1A";
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + s * rx * 0.38, headY + ry * 0.05, rx * 0.07, ry * 0.07, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "rgba(240,120,120,0.28)";
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + s * rx * 0.55, headY + ry * 0.32, rx * 0.15, ry * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = "#2A1E1A";
+  ctx.lineWidth = w * 0.007;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(cx, headY + ry * 0.3, rx * 0.2, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+  if (p.glasses) {
+    ctx.lineWidth = w * 0.008;
+    ctx.strokeStyle = "#1B1B1B";
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx + s * rx * 0.38, headY + ry * 0.05, rx * 0.24, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - rx * 0.14, headY + ry * 0.03);
+    ctx.lineTo(cx + rx * 0.14, headY + ry * 0.03);
+    ctx.stroke();
+  }
+  if (p.earrings) {
+    ctx.fillStyle = p.earrings;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx + s * rx * 0.98, headY + ry * 0.45, rx * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // hair on top
+  ctx.fillStyle = p.hair;
+  if (p.style === "curly") {
+    for (let i = 0; i < 11; i++) {
+      const a = Math.PI * (1.05 + (i / 10) * 0.9);
+      ctx.beginPath();
+      ctx.arc(
+        cx + Math.cos(a) * rx * 1.02,
+        headY - ry * 0.2 + Math.sin(a) * ry * 0.95,
+        rx * 0.32,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+  } else if (p.style === "cap") {
+    ctx.beginPath();
+    ctx.ellipse(cx, headY - ry * 0.45, rx * 1.08, ry * 0.72, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx + rx * 0.55, headY - ry * 0.45, rx * 0.85, ry * 0.12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.beginPath();
+    ctx.arc(cx, headY - ry * 0.75, rx * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(cx, headY - ry * 0.42, rx * 1.06, ry * 0.68, 0, Math.PI, 0);
+    ctx.fill();
+    // a side-swept fringe
+    ctx.beginPath();
+    ctx.moveTo(cx - rx * 1.02, headY - ry * 0.35);
+    ctx.quadraticCurveTo(cx - rx * 0.2, headY - ry * 0.05, cx + rx * 0.9, headY - ry * 0.5);
+    ctx.lineTo(cx + rx * 1.02, headY - ry * 0.42);
+    ctx.lineTo(cx - rx * 1.02, headY - ry * 0.42);
+    ctx.fill();
+    if (p.style === "bun") {
+      ctx.beginPath();
+      ctx.arc(cx, headY - ry * 1.2, rx * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
 /**
  * The picture behind the sample: a frame of the person's own clip, cover-cropped
- * to 9:16; without a clip, a warm blurred backdrop with soft lights (no figure).
+ * to 9:16; without a clip, one of OneRun's illustrated people.
  */
-function backdrop(w: number, h: number, frame?: CanvasImageSource | null): HTMLCanvasElement {
+function backdrop(
+  w: number,
+  h: number,
+  frame: CanvasImageSource | null | undefined,
+  cast: number,
+): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -219,25 +444,7 @@ function backdrop(w: number, h: number, frame?: CanvasImageSource | null): HTMLC
     ctx.drawImage(frame, (w - fw * s) / 2, (h - fh * s) / 2, fw * s, fh * s);
     return c;
   }
-  const bg = ctx.createLinearGradient(0, 0, w * 0.4, h);
-  bg.addColorStop(0, "#E9C9A8");
-  bg.addColorStop(0.55, "#B7869A");
-  bg.addColorStop(1, "#4D4566");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-  // soft out-of-focus lights
-  for (const [x, y, r, a] of [
-    [0.2, 0.18, 0.28, 0.35],
-    [0.85, 0.32, 0.22, 0.28],
-    [0.3, 0.62, 0.3, 0.18],
-    [0.78, 0.82, 0.34, 0.22],
-  ] as const) {
-    const g = ctx.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w);
-    g.addColorStop(0, `rgba(255,240,220,${a})`);
-    g.addColorStop(1, "rgba(255,240,220,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  }
+  drawPerson(ctx, w, h, CAST[cast % CAST.length]!);
   return c;
 }
 
@@ -290,7 +497,8 @@ export function TemplatePreview({ templateId, look, language, frame }: Props) {
           }
         : {}),
     });
-    const source = backdrop(w, h, frame);
+    const order = templates.findIndex((t) => t.id === templateId);
+    const source = backdrop(w, h, frame, Math.max(0, order));
     const seg = { start: 0, end: 99 };
     let alive = true;
     let raf = 0;
