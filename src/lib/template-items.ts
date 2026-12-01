@@ -1,12 +1,13 @@
 /**
- * The cards and labels of the Edit Center templates (first: Podcast Cards):
- * full-screen word cards, an opening title, a name label and an end card.
+ * The cards and labels of the Edit Center templates (Podcast Cards,
+ * Explainer): full-screen word cards, an opening title, a name label, topic
+ * bullets, a small topic tag and an end card.
  * One canvas drawing function serves the preview and the export, so what the
  * person sees is what gets saved. Times are on the clip's own timeline, like
  * caption words. `*word*` marks an accent word.
  */
 
-export type TemplateItemKind = "card" | "title" | "name" | "end";
+export type TemplateItemKind = "card" | "title" | "name" | "end" | "bullets" | "bar";
 export type CardTone = "light" | "dark" | "accent";
 
 export type TemplateItem = {
@@ -14,7 +15,7 @@ export type TemplateItem = {
   kind: TemplateItemKind;
   start: number;
   end: number;
-  /** the main text (big word on a card, the title, the name) */
+  /** the main text (big word on a card, the title, the name; bullets: one per line) */
   text: string;
   /** small line above (card, title) or under (name) */
   small?: string | undefined;
@@ -30,6 +31,11 @@ export type TemplateTheme = {
   light: string;
   dark: string;
   font: string;
+  /**
+   * explain: cards build word by word with a highlighter bar under accent
+   * words (Explainer); podcast (default): the big words pop in boxed.
+   */
+  variant?: "podcast" | "explain" | undefined;
 };
 
 export const ITEM_LABELS: Record<TemplateItemKind, string> = {
@@ -37,6 +43,8 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   title: "หัวคลิป",
   name: "ป้ายชื่อ",
   end: "การ์ดปิดท้าย",
+  bullets: "หัวข้อย่อย",
+  bar: "ป้ายหัวข้อเล็ก",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -45,13 +53,22 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   title: 2.8,
   name: 3,
   end: 2.5,
+  bullets: 4,
+  bar: 3,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
 
 /** Items on screen at `time`, cards first so labels draw over them. */
 export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
-  const order: Record<TemplateItemKind, number> = { card: 0, end: 1, title: 2, name: 3 };
+  const order: Record<TemplateItemKind, number> = {
+    card: 0,
+    end: 1,
+    bullets: 2,
+    bar: 3,
+    title: 4,
+    name: 5,
+  };
   return items
     .filter((item) => time >= item.start && time < item.end)
     .sort((a, b) => order[a.kind] - order[b.kind]);
@@ -88,13 +105,22 @@ type LineStyle = {
   size: number;
   weight: number;
   color: string;
-  /** accent words: coloured text, or a box behind them */
-  accent: { color: string } | { box: string; text: string };
+  /** accent words: coloured text, a box behind them, or a highlighter bar under them */
+  accent: { color: string } | { box: string; text: string } | { marker: string };
   maxWidth: number;
+  /** 0–1: words appear one by one (1 = all shown) */
+  reveal?: number | undefined;
+  italic?: boolean | undefined;
 };
 
-function setFont(ctx: CanvasRenderingContext2D, font: string, size: number, weight: number) {
-  ctx.font = `${weight} ${size}px ${font}`;
+function setFont(
+  ctx: CanvasRenderingContext2D,
+  font: string,
+  size: number,
+  weight: number,
+  italic = false,
+) {
+  ctx.font = `${italic ? "italic " : ""}${weight} ${size}px ${font}`;
 }
 
 /** Shrinks the size until every hard line fits. */
@@ -130,33 +156,64 @@ function drawLines(
   if (!lines.length) return 0;
   const size = fitSize(ctx, font, lines, st.size, st.weight, st.maxWidth);
   const lineHeight = size * 1.25;
-  setFont(ctx, font, size, st.weight);
+  setFont(ctx, font, size, st.weight, st.italic);
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  lines.forEach((line, i) => {
-    const runs = parseAccent(line);
+  // words (split at spaces; an accent run is one word) for the word-by-word build
+  const pieces = lines.map((line) =>
+    parseAccent(line).flatMap((run) =>
+      run.accent
+        ? [run]
+        : run.text
+            .split(/(\s+)/)
+            .filter(Boolean)
+            .map((t) => ({ text: t, accent: false })),
+    ),
+  );
+  const words = pieces.flat().filter((p) => p.text.trim()).length;
+  let seen = 0;
+  const baseAlpha = ctx.globalAlpha;
+  lines.forEach((_, i) => {
+    const runs = pieces[i]!;
     const widths = runs.map((r) => ctx.measureText(r.text).width);
     const total = widths.reduce((a, b) => a + b, 0);
     let cx = align === "center" ? x - total / 2 : x;
     const cy = y + lineHeight * (i + 0.5);
     runs.forEach((run, j) => {
       const w = widths[j]!;
+      let shown = 1;
+      if (st.reveal !== undefined && run.text.trim()) {
+        shown = clamp01(st.reveal * words - seen);
+        seen++;
+      }
+      if (shown <= 0) {
+        cx += w;
+        return;
+      }
+      ctx.globalAlpha = baseAlpha * shown;
+      const rise = (1 - easeOut(shown)) * size * 0.25;
       if (run.accent && "box" in st.accent) {
         const padX = size * 0.16;
         ctx.fillStyle = st.accent.box;
         ctx.beginPath();
-        ctx.roundRect(cx - padX, cy - size * 0.62, w + padX * 2, size * 1.24, size * 0.16);
+        ctx.roundRect(cx - padX, cy - size * 0.62 + rise, w + padX * 2, size * 1.24, size * 0.16);
         ctx.fill();
         ctx.fillStyle = st.accent.text;
+      } else if (run.accent && "marker" in st.accent) {
+        // highlighter: the lower half of the line, as a marker pen would
+        ctx.fillStyle = st.accent.marker;
+        ctx.fillRect(cx - size * 0.12, cy - size * 0.02 + rise, w + size * 0.24, size * 0.46);
+        ctx.fillStyle = st.color;
       } else if (run.accent && "color" in st.accent) {
         ctx.fillStyle = st.accent.color;
       } else {
         ctx.fillStyle = st.color;
       }
-      ctx.fillText(run.text, cx, cy);
+      ctx.fillText(run.text, cx, cy + rise);
       cx += w;
     });
   });
+  ctx.globalAlpha = baseAlpha;
   return lineHeight * lines.length;
 }
 
@@ -177,23 +234,38 @@ function drawCard(
   const tone: CardTone = item.kind === "end" ? "dark" : (item.tone ?? "light");
   const bg = tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent;
   const fg = tone === "dark" ? "#FFFFFF" : theme.ink;
+  const explain = theme.variant === "explain";
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
   const accent: LineStyle["accent"] =
     tone === "dark"
       ? { color: theme.accent }
-      : { box: tone === "accent" ? "#FFFFFF" : theme.accent, text: theme.ink };
+      : explain && tone === "light"
+        ? { marker: theme.accent }
+        : { box: tone === "accent" ? "#FFFFFF" : theme.accent, text: theme.ink };
   const maxWidth = w * 0.85;
-  const small: LineStyle = { size: h * 0.028, weight: 400, color: fg, accent, maxWidth };
+  // Explainer cards cut in hard and build word by word; Podcast cards pop.
+  const build = explain
+    ? clamp01((time - item.start) / Math.max(0.3, Math.min(0.9, (item.end - item.start) * 0.55)))
+    : undefined;
+  const small: LineStyle = {
+    size: h * (explain ? 0.04 : 0.028),
+    weight: explain ? 700 : 400,
+    color: fg,
+    accent,
+    maxWidth,
+    reveal: build,
+  };
   const big: LineStyle = {
-    size: h * (item.kind === "end" ? 0.06 : 0.083),
+    size: h * (item.kind === "end" ? 0.06 : explain ? 0.088 : 0.083),
     weight: 700,
     color: fg,
     accent,
     maxWidth,
+    reveal: build,
   };
-  const foot: LineStyle = { ...small, size: h * 0.027 };
-  const gapTop = item.small ? h * 0.036 : 0;
+  const foot: LineStyle = { ...small, size: h * 0.027, weight: 400 };
+  const gapTop = item.small ? h * (explain ? 0.006 : 0.036) : 0;
   const gapFoot = item.foot ? h * 0.026 : 0;
   const total =
     blockHeight(ctx, theme.font, item.small ?? "", small) +
@@ -202,8 +274,7 @@ function drawCard(
     gapFoot +
     blockHeight(ctx, theme.font, item.foot ?? "", foot);
   let y = h / 2 - total / 2;
-  // the big words land with a short pop, as in Edit Center
-  const t = easeOut((time - item.start) / 0.35);
+  const t = explain ? 1 : easeOut((time - item.start) / 0.35);
   ctx.save();
   ctx.globalAlpha = 0.35 + 0.65 * t;
   y += drawLines(ctx, theme.font, item.small ?? "", w / 2, y, small) + gapTop;
@@ -216,6 +287,117 @@ function drawCard(
   ctx.restore();
   y += bigH + gapFoot;
   drawLines(ctx, theme.font, item.foot ?? "", w / 2, y, foot);
+  ctx.restore();
+}
+
+/** Topic bullets: navy pills with a red marker, one more every beat. */
+function drawBullets(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const list = item.text
+    .split(/\n|\s\/\s/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  if (!list.length) return;
+  const outT = clamp01((item.end - time) / 0.22);
+  const size = h * 0.034;
+  const padX = size * 0.62;
+  const marker = size * 0.9;
+  const pillH = size * 1.55;
+  const gap = h * 0.012;
+  const maxWidth = w * 0.7;
+  const top = h * 0.42 - (list.length * (pillH + gap)) / 2;
+  // all appear within the first 60% of the time
+  const beat = Math.max(0.25, ((item.end - item.start) * 0.6) / list.length);
+  list.forEach((text, i) => {
+    const appear = easeOut((time - item.start - i * beat) / 0.3);
+    if (appear <= 0) return;
+    const s = fitSize(ctx, theme.font, [text], size, 700, maxWidth);
+    setFont(ctx, theme.font, s, 700, true);
+    const textW = ctx.measureText(text.replace(/\*/g, "")).width;
+    const boxW = textW + padX * 2 + marker;
+    const x = w / 2 - boxW / 2 - (1 - appear) * w * 0.08;
+    const y = top + i * (pillH + gap);
+    ctx.save();
+    ctx.globalAlpha = Math.min(appear, outT);
+    ctx.shadowColor = "rgba(0,0,0,0.28)";
+    ctx.shadowBlur = size * 0.5;
+    ctx.shadowOffsetY = size * 0.15;
+    ctx.fillStyle = "#14285A";
+    ctx.beginPath();
+    ctx.roundRect(x, y, boxW, pillH, size * 0.28);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "#E5322D";
+    ctx.beginPath();
+    const mx = x + padX * 0.8;
+    const my = y + pillH / 2;
+    ctx.moveTo(mx, my - size * 0.3);
+    ctx.lineTo(mx + size * 0.5, my);
+    ctx.lineTo(mx, my + size * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    drawLines(
+      ctx,
+      theme.font,
+      text,
+      x + padX + marker,
+      y + pillH / 2 - s * 0.625,
+      {
+        size: s,
+        weight: 700,
+        color: "#FFFFFF",
+        accent: { color: theme.accent },
+        maxWidth,
+        italic: true,
+      },
+      "left",
+    );
+    ctx.restore();
+  });
+}
+
+/** A small black topic tag at the top left. */
+function drawBar(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const inT = easeOut((time - item.start) / 0.3);
+  const outT = clamp01((item.end - time) / 0.2);
+  const size = h * 0.024;
+  const maxWidth = w * 0.8;
+  const s = fitSize(ctx, theme.font, [item.text || " "], size, 700, maxWidth);
+  setFont(ctx, theme.font, s, 700);
+  const textW = ctx.measureText(item.text.replace(/\*/g, "")).width;
+  const padX = s * 0.7;
+  const boxH = s * 1.7;
+  const x = w * 0.065;
+  const y = h * 0.085 - (1 - inT) * h * 0.02;
+  ctx.save();
+  ctx.globalAlpha = Math.min(inT, outT);
+  ctx.fillStyle = "#111111";
+  ctx.beginPath();
+  ctx.roundRect(x, y, textW + padX * 2, boxH, s * 0.3);
+  ctx.fill();
+  drawLines(
+    ctx,
+    theme.font,
+    item.text,
+    x + padX,
+    y + boxH / 2 - s * 0.625,
+    { size: s, weight: 700, color: "#FFFFFF", accent: { color: theme.accent }, maxWidth },
+    "left",
+  );
   ctx.restore();
 }
 
@@ -334,6 +516,8 @@ export function drawTemplateItems(
     ctx.save();
     if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
     else if (item.kind === "title") drawTitle(ctx, w, h, item, theme, time);
+    else if (item.kind === "bullets") drawBullets(ctx, w, h, item, theme, time);
+    else if (item.kind === "bar") drawBar(ctx, w, h, item, theme, time);
     else drawName(ctx, w, h, item, theme, time);
     ctx.restore();
   }
@@ -345,5 +529,6 @@ export async function loadTemplateFont(theme: TemplateTheme): Promise<void> {
   await Promise.all([
     document.fonts.load(`700 40px ${theme.font}`, "ກຂ abc"),
     document.fonts.load(`400 40px ${theme.font}`, "ກຂ abc"),
+    document.fonts.load(`italic 700 40px ${theme.font}`, "ກຂ abc"),
   ]).catch(() => undefined);
 }

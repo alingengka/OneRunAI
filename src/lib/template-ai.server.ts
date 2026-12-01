@@ -9,6 +9,7 @@ import { ITEM_DURATION, type TemplateItem } from "./template-items";
 
 export const suggestInput = z.object({
   language: z.enum(["lo", "th", "en"]).default("lo"),
+  template: z.enum(["podcast", "explain"]).default("podcast"),
   duration: z
     .number()
     .min(1)
@@ -46,14 +47,22 @@ const reply = z.object({
     )
     .default([]),
   end: z.object({ text: z.string(), foot: z.string().optional() }).optional(),
+  bullets: z
+    .array(z.object({ at: z.number(), items: z.array(z.string()).min(2).max(6) }))
+    .default([]),
 });
 
 export function suggestPrompt(input: SuggestInput): string {
+  const explain = input.template === "explain";
   return [
-    `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
-    "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
+    explain
+      ? `You edit short vertical teaching videos in ${LANGUAGE[input.language]} in the "Explainer" style: white and navy full-screen cards build the key idea word by word, and topic bullets list steps or points.`
+      : `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
+    explain
+      ? "The speaker is full screen between cards."
+      : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
     "From the timed captions, return JSON only, in this shape:",
-    '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"end":{"text":"…","foot":"…"}}',
+    '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"bullets":[],"end":{"text":"…","foot":"…"}}',
     "Rules:",
     `- Write every text in ${LANGUAGE[input.language]}, in the speaker's own words where possible. Keep spelling exactly as in the captions.`,
     '- title.text: a hook of 2 to 6 words that makes people stay; title.small is optional ("" if none).',
@@ -62,6 +71,9 @@ export function suggestPrompt(input: SuggestInput): string {
     '  tone: mostly "light", sometimes "dark" or "accent" for variety.',
     "- Wrap exactly one key word of each text in *asterisks* to colour it.",
     "- end.text: a short call to follow or comment; end.foot optional.",
+    explain
+      ? '- bullets: 0 to 2 lists when the speaker lists points or steps: [{"at":seconds,"items":["2-5 words","…"]}], 2 to 5 items each, not overlapping a card. For cards, put the lead-in words in "small" and the key idea in "text", with words separated by spaces so they can appear one by one.'
+      : "- bullets: always [].",
     "- No emoji, no hashtags, no quotes around the JSON.",
     `Video length: ${input.duration.toFixed(1)} s. Captions:`,
     ...input.lines.map((line) => `[${line.start.toFixed(1)}–${line.end.toFixed(1)}] ${line.text}`),
@@ -111,6 +123,23 @@ export function itemsFromReply(raw: string, duration: number): TemplateItem[] {
     });
     last = end;
     if (items.filter((item) => item.kind === "card").length >= 8) break;
+  }
+  const busy = items.filter((item) => item.kind === "card");
+  for (const [i, list] of [...answer.bullets].sort((a, b) => a.at - b.at).entries()) {
+    const lines = list.items.map(clean).filter(Boolean).slice(0, 5);
+    if (lines.length < 2) continue;
+    const start = Math.max(list.at, titleEnd);
+    const end = Math.min(start + ITEM_DURATION.bullets, endStart);
+    // bullets sit over the speaker, never under a full-screen card
+    if (end - start < 1.5 || busy.some((c) => start < c.end && end > c.start)) continue;
+    items.push({
+      id: `ti-ai-b${i}`,
+      kind: "bullets",
+      start: round(start),
+      end: round(end),
+      text: lines.join("\n"),
+    });
+    busy.push(items[items.length - 1]!);
   }
   if (answer.end && clean(answer.end.text) && duration - endStart >= 1) {
     items.push({

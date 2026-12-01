@@ -8,7 +8,7 @@
  * the video height (px / 19.2).
  */
 import { baseStyle, type CaptionStyle } from "./captions";
-import type { TemplateTheme } from "./template-items";
+import type { TemplateItemKind, TemplateTheme } from "./template-items";
 
 export type TemplateLook = {
   id: string;
@@ -169,7 +169,8 @@ export const templates: Template[] = [
   {
     id: "explain",
     name: "Explainer",
-    use: "สอน / อธิบาย คำเล็ก + คำใหญ่สีเหลือง",
+    use: "สอน / อธิบาย การ์ดขาว/กรม + หัวข้อย่อย",
+    cards: true,
     build: style("explain", "Explainer", (look) => {
       // Explainer keeps its own yellow unless another colour set is picked.
       const accent = look.id === "butter" ? "#F2F542" : look.accent;
@@ -203,8 +204,19 @@ export function templateOf(
   return { template: match[1]!, look: match[2]! };
 }
 
-/** Colours and font of the cards and labels, from a colour set. */
-export function templateTheme(look: TemplateLook): TemplateTheme {
+/** Colours and font of the cards and labels, from a colour set and template. */
+export function templateTheme(look: TemplateLook, templateId = "podcast"): TemplateTheme {
+  if (templateId === "explain") {
+    // white and navy cards; its own yellow unless another colour set is picked
+    return {
+      accent: look.id === "butter" ? "#F2F542" : look.accent,
+      ink: "#0E1B3D",
+      light: "#FFFFFF",
+      dark: "#0E1B3D",
+      font: PB,
+      variant: "explain",
+    };
+  }
   return {
     accent: look.accent,
     ink: look.ink,
@@ -213,3 +225,9 @@ export function templateTheme(look: TemplateLook): TemplateTheme {
     font: PB,
   };
 }
+
+/** The cards and labels each template offers, in the order of its add buttons. */
+export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
+  podcast: ["card", "title", "name", "end"],
+  explain: ["card", "bullets", "bar", "title", "end"],
+};

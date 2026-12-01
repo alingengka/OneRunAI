@@ -25,6 +25,8 @@ type Props = {
   onSeek: (time: number) => void;
   /** asks the AI for a title, cards and an end card; unset when there are no captions yet */
   onSuggest?: (() => Promise<void>) | undefined;
+  /** add buttons, by template */
+  kinds: TemplateItemKind[];
 };
 
 const TONES: { value: CardTone; label: string }[] = [
@@ -32,8 +34,6 @@ const TONES: { value: CardTone; label: string }[] = [
   { value: "dark", label: "เข้ม" },
   { value: "accent", label: "สีเน้น" },
 ];
-
-const ADD: TemplateItemKind[] = ["card", "title", "name", "end"];
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
@@ -51,10 +51,22 @@ function fresh(kind: TemplateItemKind, now: number, duration: number): TemplateI
       return { ...base, text: "ชื่อคนพูด", small: "ตำแหน่ง / เพจ" };
     case "end":
       return { ...base, text: "ติดตามได้ที่ *OneRun*", foot: "กดติดตามเพื่อไม่พลาดคลิปใหม่" };
+    case "bullets":
+      return { ...base, text: "ข้อแรก\nข้อสอง\nข้อสาม" };
+    case "bar":
+      return { ...base, text: "หัวข้อ *สั้นๆ*" };
   }
 }
 
-export function TemplateItemsPanel({ items, onChange, now, duration, onSeek, onSuggest }: Props) {
+export function TemplateItemsPanel({
+  items,
+  onChange,
+  now,
+  duration,
+  onSeek,
+  onSuggest,
+  kinds,
+}: Props) {
   const [thinking, setThinking] = useState(false);
   const update = (id: string, patch: Partial<TemplateItem>) =>
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -87,7 +99,7 @@ export function TemplateItemsPanel({ items, onChange, now, duration, onSeek, onS
         </p>
       )}
       <div className="grid grid-cols-2 gap-2">
-        {ADD.map((kind) => (
+        {kinds.map((kind) => (
           <Button
             key={kind}
             type="button"
@@ -136,12 +148,22 @@ export function TemplateItemsPanel({ items, onChange, now, duration, onSeek, onS
               className="h-8 text-xs"
             />
           )}
-          <Input
-            value={item.text}
-            placeholder={item.kind === "name" ? "ชื่อ" : "ข้อความหลัก"}
-            onChange={(e) => update(item.id, { text: e.target.value })}
-            className="h-9 text-sm font-semibold"
-          />
+          {item.kind === "bullets" ? (
+            <textarea
+              value={item.text}
+              rows={3}
+              placeholder="หนึ่งบรรทัดต่อหนึ่งข้อ"
+              onChange={(e) => update(item.id, { text: e.target.value })}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-semibold"
+            />
+          ) : (
+            <Input
+              value={item.text}
+              placeholder={item.kind === "name" ? "ชื่อ" : "ข้อความหลัก"}
+              onChange={(e) => update(item.id, { text: e.target.value })}
+              className="h-9 text-sm font-semibold"
+            />
+          )}
           {item.kind === "name" && (
             <Input
               value={item.small ?? ""}

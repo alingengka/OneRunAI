@@ -212,7 +212,7 @@ import { TemplateItemsOverlay } from "@/components/editor/TemplateItemsOverlay";
 import { TemplateItemsPanel } from "@/components/editor/TemplateItemsPanel";
 import { type TemplateItem } from "@/lib/template-items";
 import { suggestTemplateCards } from "@/lib/template-ai.functions";
-import { lookById, templateById, templateOf, templateTheme } from "@/lib/templates";
+import { lookById, TEMPLATE_KINDS, templateById, templateOf, templateTheme } from "@/lib/templates";
 import { safeLocalStorage } from "@/lib/safe-storage";
 
 export const Route = createFileRoute("/app")({
@@ -487,7 +487,11 @@ function Studio() {
   const activeTemplate = templateOf(style);
   const cardsTemplate = activeTemplate ? !!templateById(activeTemplate.template)?.cards : false;
   const templateLookId = activeTemplate?.look ?? "butter";
-  const itemsTheme = useMemo(() => templateTheme(lookById(templateLookId)), [templateLookId]);
+  const templateId = cardsTemplate ? activeTemplate!.template : "podcast";
+  const itemsTheme = useMemo(
+    () => templateTheme(lookById(templateLookId), templateId),
+    [templateLookId, templateId],
+  );
   const [tab, setTab] = useState<Tab>("tools");
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
@@ -3031,6 +3035,7 @@ function Studio() {
       const suggested = await suggestCardsFn({
         data: {
           language: lang === "th" || lang === "en" ? lang : "lo",
+          template: templateId === "explain" ? "explain" : "podcast",
           duration: Math.max(1, duration),
           lines: groups.slice(0, 600).map((group) => ({
             start: group.start,
@@ -3044,7 +3049,8 @@ function Studio() {
         return;
       }
       setTemplateItems((current) => [
-        ...current.filter((item) => item.kind === "name"),
+        // labels the person wrote themselves stay
+        ...current.filter((item) => item.kind === "name" || item.kind === "bar"),
         ...suggested,
       ]);
       toast.success(
@@ -3987,6 +3993,7 @@ function Studio() {
                 duration={duration}
                 onSeek={seekTo}
                 onSuggest={groups.length ? suggestCards : undefined}
+                kinds={TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!}
               />
             </div>
           )}
