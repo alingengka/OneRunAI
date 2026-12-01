@@ -122,6 +122,19 @@ export const templates: Template[] = [
     })),
   },
   {
+    id: "top5",
+    name: "Top 5",
+    use: "นับถอยหลังอันดับ การ์ดเลขใหญ่ + ป้ายอันดับมุมจอ",
+    cards: true,
+    build: style("top5", "Top 5", (look) => ({
+      size: 3.9,
+      posY: 75,
+      animation: "pop",
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
+  {
     id: "vlog",
     name: "Vlog Minimal",
     use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
@@ -262,4 +275,5 @@ export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   explain: ["card", "bullets", "bar", "title", "end"],
   stack: ["card", "title", "name", "end"],
   reply: ["comment", "card", "title", "end"],
+  top5: ["rank", "card", "title", "end"],
 };

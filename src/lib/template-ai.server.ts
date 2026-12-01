@@ -9,7 +9,7 @@ import { ITEM_DURATION, type TemplateItem } from "./template-items";
 
 export const suggestInput = z.object({
   language: z.enum(["lo", "th", "en"]).default("lo"),
-  template: z.enum(["podcast", "explain", "reply"]).default("podcast"),
+  template: z.enum(["podcast", "explain", "reply", "top5"]).default("podcast"),
   duration: z
     .number()
     .min(1)
@@ -51,20 +51,26 @@ const reply = z.object({
     .array(z.object({ at: z.number(), items: z.array(z.string()).min(2).max(6) }))
     .default([]),
   comment: z.object({ name: z.string().optional(), text: z.string() }).optional(),
+  ranks: z
+    .array(z.object({ at: z.number(), num: z.union([z.string(), z.number()]), name: z.string() }))
+    .default([]),
 });
 
 export function suggestPrompt(input: SuggestInput): string {
   const explain = input.template === "explain";
   const reply = input.template === "reply";
+  const top5 = input.template === "top5";
   return [
     explain
       ? `You edit short vertical teaching videos in ${LANGUAGE[input.language]} in the "Explainer" style: white and navy full-screen cards build the key idea word by word, and topic bullets list steps or points.`
       : `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
-    reply
-      ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
-      : explain
-        ? "The speaker is full screen between cards."
-        : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
+    top5
+      ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
+      : reply
+        ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
+        : explain
+          ? "The speaker is full screen between cards."
+          : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
     "From the timed captions, return JSON only, in this shape:",
     '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"bullets":[],"end":{"text":"…","foot":"…"}}',
     "Rules:",
@@ -88,7 +94,11 @@ const clean = (text: string | undefined) => (text ?? "").replace(/\s+/g, " ").tr
 const round = (v: number) => Math.round(v * 10) / 10;
 
 /** Reads Gemini's answer into items that fit the video and never overlap. */
-export function itemsFromReply(raw: string, duration: number): TemplateItem[] {
+export function itemsFromReply(
+  raw: string,
+  duration: number,
+  input: Pick<SuggestInput, "language"> = { language: "lo" },
+): TemplateItem[] {
   const json = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
   const parsed = reply.safeParse(JSON.parse(json || "{}"));
   if (!parsed.success) throw new Error("AI ตอบกลับในรูปแบบที่อ่านไม่ได้ ลองใหม่อีกครั้ง");
@@ -127,6 +137,36 @@ export function itemsFromReply(raw: string, duration: number): TemplateItem[] {
     });
     last = end;
     if (items.filter((item) => item.kind === "card").length >= 8) break;
+  }
+  // Top 5: each rank lasts until the next one (or the end card)
+  const ranks = [...answer.ranks]
+    .map((r) => ({
+      ...r,
+      num: String(r.num)
+        .replace(/[^\p{N}]/gu, "")
+        .slice(0, 3),
+    }))
+    .filter((r) => r.num && clean(r.name))
+    .sort((a, b) => a.at - b.at);
+  if (ranks.length) {
+    // ranks replace the cards: a rank already opens with a full-screen card
+    for (let i = items.length - 1; i >= 0; i--) if (items[i]!.kind === "card") items.splice(i, 1);
+    ranks.forEach((rank, i) => {
+      const start = Math.max(rank.at, titleEnd);
+      const next = ranks[i + 1] ? Math.max(ranks[i + 1]!.at, titleEnd) : endStart;
+      const end = Math.min(next, endStart);
+      if (end - start < 2) return;
+      items.push({
+        id: `ti-ai-r${i}`,
+        kind: "rank",
+        start: round(start),
+        end: round(end),
+        num: rank.num,
+        small: input.language === "th" ? "อันดับ" : input.language === "en" ? "No." : "ອັນດັບ",
+        text: clean(rank.name),
+        tone: "dark",
+      });
+    });
   }
   if (answer.comment && clean(answer.comment.text)) {
     // the bubble stays the whole clip, under the cards; it takes the
@@ -180,5 +220,5 @@ export async function suggestTemplateItems(input: SuggestInput): Promise<Templat
     "Template suggestions",
     { temperature: 0.6, timeoutMs: 45_000 },
   );
-  return itemsFromReply(content, input.duration);
+  return itemsFromReply(content, input.duration, input);
 }

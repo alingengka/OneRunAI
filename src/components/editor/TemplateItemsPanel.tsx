@@ -37,7 +37,12 @@ const TONES: { value: CardTone; label: string }[] = [
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
-function fresh(kind: TemplateItemKind, now: number, duration: number): TemplateItem {
+function fresh(
+  kind: TemplateItemKind,
+  now: number,
+  duration: number,
+  items: TemplateItem[] = [],
+): TemplateItem {
   const length = ITEM_DURATION[kind];
   const start =
     kind === "title" ? 0 : kind === "end" ? Math.max(0, duration - length) : Math.max(0, now);
@@ -55,6 +60,14 @@ function fresh(kind: TemplateItemKind, now: number, duration: number): TemplateI
       return { ...base, text: "ข้อแรก\nข้อสอง\nข้อสาม" };
     case "bar":
       return { ...base, text: "หัวข้อ *สั้นๆ*" };
+    case "rank":
+      return {
+        ...base,
+        num: nextRank(items),
+        small: "ອັນດັບ",
+        text: "ชื่ออันดับนี้",
+        tone: "dark",
+      };
     case "comment":
       // the whole clip: the comment stays while the person answers
       return {
@@ -65,6 +78,13 @@ function fresh(kind: TemplateItemKind, now: number, duration: number): TemplateI
         small: "ชื่อคนคอมเมนต์",
       };
   }
+}
+
+/** Next rank down from the ones already added (5, 4, 3…), as a countdown. */
+function nextRank(items: TemplateItem[]): string {
+  const nums = items.filter((i) => i.kind === "rank").map((i) => Number(i.num) || 0);
+  if (!nums.length) return "5";
+  return String(Math.max(1, Math.min(...nums) - 1));
 }
 
 export function TemplateItemsPanel({
@@ -114,7 +134,7 @@ export function TemplateItemsPanel({
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => onChange([...items, fresh(kind, now(), duration)])}
+            onClick={() => onChange([...items, fresh(kind, now(), duration, items)])}
           >
             <Plus /> {ITEM_LABELS[kind]}
           </Button>
@@ -149,6 +169,23 @@ export function TemplateItemsPanel({
             </div>
           </div>
 
+          {item.kind === "rank" && (
+            <div className="grid grid-cols-[4.5rem_1fr] gap-2">
+              <Input
+                value={item.num ?? ""}
+                placeholder="เลข"
+                aria-label="เลขอันดับ"
+                onChange={(e) => update(item.id, { num: e.target.value.slice(0, 3) })}
+                className="h-9 text-center text-base font-bold"
+              />
+              <Input
+                value={item.small ?? ""}
+                placeholder="คำบนเลข เช่น ອັນດັບ"
+                onChange={(e) => update(item.id, { small: e.target.value })}
+                className="h-9 text-xs"
+              />
+            </div>
+          )}
           {(item.kind === "card" || item.kind === "title") && (
             <Input
               value={item.small ?? ""}
@@ -194,18 +231,20 @@ export function TemplateItemsPanel({
             />
           )}
 
-          {item.kind === "card" && (
+          {(item.kind === "card" || item.kind === "rank") && (
             <div className="flex gap-1" role="radiogroup" aria-label="สีพื้นการ์ด">
               {TONES.map((tone) => (
                 <button
                   key={tone.value}
                   type="button"
                   role="radio"
-                  aria-checked={(item.tone ?? "light") === tone.value}
+                  aria-checked={
+                    (item.tone ?? (item.kind === "rank" ? "dark" : "light")) === tone.value
+                  }
                   onClick={() => update(item.id, { tone: tone.value })}
                   className={cn(
                     "rounded-full border px-2.5 py-0.5 text-xs",
-                    (item.tone ?? "light") === tone.value
+                    (item.tone ?? (item.kind === "rank" ? "dark" : "light")) === tone.value
                       ? "border-primary bg-primary/10"
                       : "border-border text-muted-foreground",
                   )}

@@ -7,7 +7,8 @@
  * caption words. `*word*` marks an accent word.
  */
 
-export type TemplateItemKind = "card" | "title" | "name" | "end" | "bullets" | "bar" | "comment";
+export type TemplateItemKind =
+  "card" | "title" | "name" | "end" | "bullets" | "bar" | "comment" | "rank";
 export type CardTone = "light" | "dark" | "accent";
 
 export type TemplateItem = {
@@ -22,6 +23,8 @@ export type TemplateItem = {
   /** small line under the big words (card, end) */
   foot?: string | undefined;
   tone?: CardTone | undefined;
+  /** rank: the number shown big, then on the corner badge */
+  num?: string | undefined;
 };
 
 export type TemplateTheme = {
@@ -46,6 +49,7 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   bullets: "หัวข้อย่อย",
   bar: "ป้ายหัวข้อเล็ก",
   comment: "กล่องคอมเมนต์",
+  rank: "อันดับ",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -57,6 +61,7 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   bullets: 4,
   bar: 3,
   comment: 6,
+  rank: 8,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
@@ -69,8 +74,9 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
     bullets: 2,
     bar: 3,
     comment: 4,
-    title: 5,
-    name: 6,
+    rank: 5,
+    title: 6,
+    name: 7,
   };
   return items
     .filter((item) => time >= item.start && time < item.end)
@@ -81,9 +87,14 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
 export function coverAt(items: TemplateItem[], time: number): boolean {
   return items.some(
     (item) =>
-      (item.kind === "card" || item.kind === "end") && time >= item.start && time < item.end,
+      ((item.kind === "card" || item.kind === "end") && time >= item.start && time < item.end) ||
+      (item.kind === "rank" && time >= item.start && time < item.start + RANK_CARD),
   );
 }
+
+/** A rank opens with its big number card for this long, then becomes a corner badge. */
+export const RANK_CARD = 1.6;
+const NUMBER_FONT = "'Inter', system-ui, sans-serif";
 
 type Run = { text: string; accent: boolean };
 
@@ -506,6 +517,142 @@ function drawName(
   ctx.restore();
 }
 
+/**
+ * Top 5: a rank opens with a full-screen card (label, huge number, name),
+ * then sits as a badge in the top left corner while it is talked about.
+ */
+function drawRank(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const num = (item.num || "1").slice(0, 3);
+  const cardEnd = Math.min(item.end, item.start + RANK_CARD);
+  if (time < cardEnd) {
+    const tone: CardTone = item.tone ?? "dark";
+    const bg = tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent;
+    const fg = tone === "dark" ? "#FFFFFF" : theme.ink;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    const fade = easeOut((time - item.start) / 0.3);
+    const slam = easeOut((time - item.start) / 0.38);
+    const accent: LineStyle["accent"] =
+      tone === "dark" ? { color: theme.accent } : { box: "#FFFFFF", text: theme.ink };
+    const label = item.small || "ອັນດັບ";
+    const labelSize = h * 0.03;
+    const numSize = h * 0.22;
+    const nameSize = h * 0.05;
+    const maxWidth = w * 0.86;
+    const nameH = item.text
+      ? blockHeight(ctx, theme.font, item.text, {
+          size: nameSize,
+          weight: 700,
+          color: fg,
+          accent,
+          maxWidth,
+        })
+      : 0;
+    const labelGap = labelSize * 0.7;
+    const total = labelSize * 1.25 + labelGap + numSize * 1.02 + nameH;
+    let y = h / 2 - total / 2;
+    ctx.save();
+    ctx.globalAlpha = fade * 0.75;
+    drawLines(ctx, theme.font, label, w / 2, y, {
+      size: labelSize,
+      weight: 400,
+      color: fg,
+      accent,
+      maxWidth,
+    });
+    ctx.restore();
+    y += labelSize * 1.25 + labelGap;
+    ctx.save();
+    // the number slams in: from big and transparent to its size
+    const scale = 1.35 - 0.35 * slam;
+    ctx.globalAlpha = clamp01(slam * 1.4);
+    ctx.translate(w / 2, y + numSize * 0.5);
+    ctx.scale(scale, scale);
+    ctx.font = `800 ${numSize}px ${NUMBER_FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = tone === "dark" ? theme.accent : theme.ink;
+    ctx.fillText(num, 0, 0);
+    ctx.restore();
+    y += numSize * 1.02;
+    if (item.text) {
+      ctx.save();
+      ctx.globalAlpha = fade;
+      drawLines(ctx, theme.font, item.text, w / 2, y, {
+        size: nameSize,
+        weight: 700,
+        color: fg,
+        accent,
+        maxWidth,
+      });
+      ctx.restore();
+    }
+    return;
+  }
+  // the corner badge
+  const inT = easeOut((time - cardEnd) / 0.35);
+  const outT = clamp01((item.end - time) / 0.22);
+  const box = h * 0.0625;
+  const x = w * 0.056 - (1 - inT) * w * 0.06;
+  const top = h * 0.078;
+  ctx.save();
+  ctx.globalAlpha = Math.min(inT, outT);
+  ctx.shadowColor = "rgba(0,0,0,0.3)";
+  ctx.shadowBlur = h * 0.012;
+  ctx.shadowOffsetY = h * 0.004;
+  ctx.font = `800 ${box * 0.7}px ${NUMBER_FONT}`;
+  const numW = Math.max(box, ctx.measureText(num).width + box * 0.4);
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.roundRect(x, top, numW, box, box * 0.25);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.fillStyle = theme.ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(num, x + numW / 2, top + box / 2 + box * 0.03);
+  if (item.text) {
+    const size = h * 0.028;
+    const maxWidth = w * 0.86 - numW - h * 0.0104;
+    const s = fitSize(ctx, theme.font, [item.text], size, 700, maxWidth - size * 1.1);
+    setFont(ctx, theme.font, s, 700);
+    const tw = ctx.measureText(item.text.replace(/\*/g, "")).width;
+    const tx = x + numW + h * 0.0104;
+    const th = s * 1.9;
+    ctx.shadowColor = "rgba(0,0,0,0.25)";
+    ctx.shadowBlur = h * 0.012;
+    ctx.shadowOffsetY = h * 0.004;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.roundRect(tx, top + box / 2 - th / 2, tw + s * 1.1, th, h * 0.0125);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    drawLines(
+      ctx,
+      theme.font,
+      item.text,
+      tx + s * 0.55,
+      top + box / 2 - s * 0.625,
+      {
+        size: s,
+        weight: 700,
+        color: theme.ink,
+        accent: { box: theme.accent, text: theme.ink },
+        maxWidth,
+      },
+      "left",
+    );
+  }
+  ctx.restore();
+}
+
 /** The comment being answered: a white speech bubble that stays on screen. */
 function drawComment(
   ctx: CanvasRenderingContext2D,
@@ -613,6 +760,7 @@ export function drawTemplateItems(
     else if (item.kind === "bullets") drawBullets(ctx, w, h, item, theme, time);
     else if (item.kind === "bar") drawBar(ctx, w, h, item, theme, time);
     else if (item.kind === "comment") drawComment(ctx, w, h, item, theme, time);
+    else if (item.kind === "rank") drawRank(ctx, w, h, item, theme, time);
     else drawName(ctx, w, h, item, theme, time);
     ctx.restore();
   }
@@ -625,6 +773,7 @@ export async function loadTemplateFont(theme: TemplateTheme): Promise<void> {
     document.fonts.load(`700 40px ${theme.font}`, "ກຂ abc"),
     document.fonts.load(`400 40px ${theme.font}`, "ກຂ abc"),
     document.fonts.load(`italic 700 40px ${theme.font}`, "ກຂ abc"),
+    document.fonts.load(`800 40px ${NUMBER_FONT}`, "0123456789"),
   ]).catch(() => undefined);
 }
 

@@ -3041,7 +3041,10 @@ function Studio() {
       const suggested = await suggestCardsFn({
         data: {
           language: lang === "th" || lang === "en" ? lang : "lo",
-          template: templateId === "explain" || templateId === "reply" ? templateId : "podcast",
+          template:
+            templateId === "explain" || templateId === "reply" || templateId === "top5"
+              ? templateId
+              : "podcast",
           duration: Math.max(1, duration),
           lines: groups.slice(0, 600).map((group) => ({
             start: group.start,
