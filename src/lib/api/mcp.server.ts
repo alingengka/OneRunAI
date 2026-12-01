@@ -8,6 +8,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
+import { originOf } from "./oauth.server";
 
 export const MCP_PATH = "/api/mcp";
 export const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
@@ -30,22 +31,14 @@ const serverDeps = async (): Promise<Deps> => {
   };
 };
 
-/** The public origin of this request (Vercel sends the real host). */
-function originOf(request: Request): string {
-  const url = new URL(request.url);
-  const host = request.headers.get("x-forwarded-host") ?? url.host;
-  const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
-  return `${proto}://${host}`;
-}
-
 /** RFC 9728 metadata telling Claude where to sign in. */
 export function protectedResourceMetadata(request: Request): Response {
-  const supabaseUrl = process.env["SUPABASE_URL"];
-  if (!supabaseUrl) return new Response("not configured", { status: 500 });
+  // OneRun signs Claude in itself (src/lib/api/oauth.server.ts).
   return Response.json(
     {
       resource: `${originOf(request)}${MCP_PATH}`,
-      authorization_servers: [`${supabaseUrl.replace(/\/$/, "")}/auth/v1`],
+      authorization_servers: [originOf(request)],
+      scopes_supported: ["subtitles"],
       bearer_methods_supported: ["header"],
       resource_name: "OneRunAI",
       resource_documentation: `${originOf(request)}/claude`,
@@ -66,12 +59,10 @@ function unauthorized(request: Request, message: string): Response {
   );
 }
 
-async function verify(token: string): Promise<{ userId: string; email: string | null } | null> {
-  if (token.split(".").length !== 3) return null;
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data, error } = await supabaseAdmin.auth.getUser(token);
-  if (error || !data.user) return null;
-  return { userId: data.user.id, email: data.user.email ?? null };
+/** An access token from OneRun's own OAuth server, or null. */
+async function verify(token: string): Promise<{ userId: string } | null> {
+  const { supabaseStore, verifyAccessToken } = await import("./oauth.server");
+  return verifyAccessToken(token, await supabaseStore());
 }
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
