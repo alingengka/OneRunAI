@@ -32,6 +32,10 @@ type Props = {
   onChange?: ((items: TemplateItem[]) => void) | undefined;
   /** labels can be picked up (the clip is paused) */
   interactive?: boolean | undefined;
+  /** the label picked here or elsewhere (timeline, panel) */
+  selectedId?: string | null | undefined;
+  /** a label was tapped (its settings open), or null when tapping away */
+  onSelect?: ((id: string | null) => void) | undefined;
 };
 
 type Patch = { dx: number; dy: number; scale: number };
@@ -61,10 +65,18 @@ export function TemplateItemsOverlay({
   stack,
   onChange,
   interactive,
+  selectedId,
+  onSelect,
 }: Props) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const [fontReady, setFontReady] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [ownSelected, setOwnSelected] = useState<string | null>(null);
+  const selected = selectedId !== undefined ? selectedId : ownSelected;
+  const select = useRef<(id: string | null) => void>(() => {});
+  select.current = (id) => {
+    setOwnSelected(id);
+    onSelect?.(id);
+  };
   const [drag, setDrag] = useState<Drag | null>(null);
   const editable = !!onChange && !!interactive;
   const shown = drag
@@ -85,7 +97,7 @@ export function TemplateItemsOverlay({
   }, [theme]);
 
   useEffect(() => {
-    if (!editable) setSelected(null);
+    if (!editable) setOwnSelected(null);
   }, [editable]);
 
   // Pointer handling on window (capture phase), so taps that miss every label
@@ -116,7 +128,7 @@ export function TemplateItemsOverlay({
         const box = placedBounds(item, w, h, theme);
         if (!box) return false;
         const orig = { dx: item.dx ?? 0, dy: item.dy ?? 0, scale: item.scale ?? 1 };
-        setSelected(item.id);
+        if (item.id !== live.current.selected) select.current(item.id);
         setDrag({
           id: item.id,
           mode,
@@ -158,7 +170,7 @@ export function TemplateItemsOverlay({
         )
           return;
       }
-      setSelected(null);
+      if (live.current.selected) select.current(null);
     };
     const move = (e: PointerEvent) => {
       const d = live.current.drag;

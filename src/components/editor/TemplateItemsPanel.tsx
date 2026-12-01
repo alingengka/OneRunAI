@@ -3,7 +3,8 @@
  * card, the opening title, a name label and the end card.
  */
 import { useEffect, useRef, useState } from "react";
-import { Crosshair, Loader2, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import { Crosshair, Loader2, Palette, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import { ColorSwatches } from "@/components/editor/ColorSwatches";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,6 +12,7 @@ import {
   ITEM_LABELS,
   newItemId,
   type CardTone,
+  type ItemColors,
   type TemplateItem,
   type TemplateItemKind,
 } from "@/lib/template-items";
@@ -41,6 +43,28 @@ const POSITIONS: { value: "left" | "center" | "right"; label: string }[] = [
   { value: "left", label: "ซ้าย" },
   { value: "center", label: "กลาง" },
   { value: "right", label: "ขวา" },
+];
+
+/** Kinds drawn on a card, box or bubble (they get a background colour). */
+const HAS_FILL: TemplateItemKind[] = [
+  "card",
+  "end",
+  "bullets",
+  "bar",
+  "title",
+  "price",
+  "feature",
+  "cta",
+  "rank",
+  "comment",
+  "bubble",
+  "tag",
+];
+
+const COLOR_PARTS: { key: keyof ItemColors; label: string }[] = [
+  { key: "text", label: "ตัวอักษร" },
+  { key: "accent", label: "สีเน้น" },
+  { key: "fill", label: "พื้นหลัง" },
 ];
 
 const round = (v: number) => Math.round(v * 10) / 10;
@@ -134,9 +158,21 @@ export function TemplateItemsPanel({
 }: Props) {
   const [thinking, setThinking] = useState(false);
   const picked = useRef<HTMLElement | null>(null);
+  /** the item whose colour pickers are open */
+  const [colorsOf, setColorsOf] = useState<string | null>(null);
   useEffect(() => {
-    if (selectedId) picked.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!selectedId) return;
+    // picked on the video or the timeline: open its colours, ready to change
+    setColorsOf(selectedId);
+    requestAnimationFrame(() =>
+      picked.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+    );
   }, [selectedId]);
+  const setColor = (item: TemplateItem, key: keyof ItemColors, color: string | undefined) => {
+    const colors: ItemColors = { ...item.colors, [key]: color };
+    if (!color) delete colors[key];
+    update(item.id, { colors: Object.keys(colors).length ? colors : undefined });
+  };
   const update = (id: string, patch: Partial<TemplateItem>) =>
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   const sorted = [...items].sort((a, b) => a.start - b.start);
@@ -194,6 +230,22 @@ export function TemplateItemsPanel({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold">{ITEM_LABELS[item.kind]}</span>
             <div className="flex gap-1">
+              <Button
+                type="button"
+                size="icon"
+                variant={colorsOf === item.id ? "secondary" : "ghost"}
+                className="h-7 w-7"
+                aria-label="เปลี่ยนสี"
+                aria-expanded={colorsOf === item.id}
+                title="เปลี่ยนสี"
+                onClick={() => setColorsOf(colorsOf === item.id ? null : item.id)}
+              >
+                <Palette
+                  style={
+                    item.colors ? { color: item.colors.accent ?? item.colors.text } : undefined
+                  }
+                />
+              </Button>
               {(item.dx || item.dy || (item.scale ?? 1) !== 1) && (
                 <Button
                   type="button"
@@ -403,6 +455,24 @@ export function TemplateItemsPanel({
                 >
                   {tone.label}
                 </button>
+              ))}
+            </div>
+          )}
+
+          {colorsOf === item.id && (
+            <div className="space-y-2.5 rounded-md border border-border bg-secondary/40 p-2">
+              {COLOR_PARTS.filter(
+                (part) => part.key !== "fill" || HAS_FILL.includes(item.kind),
+              ).map((part) => (
+                <div key={part.key} className="space-y-1">
+                  <p className="text-[11px] text-muted-foreground">{part.label}</p>
+                  <ColorSwatches
+                    label={`สี${part.label}`}
+                    value={item.colors?.[part.key]}
+                    resetLabel="ตามเทมเพลต"
+                    onChange={(color) => setColor(item, part.key, color)}
+                  />
+                </div>
               ))}
             </div>
           )}

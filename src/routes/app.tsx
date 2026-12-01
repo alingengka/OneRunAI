@@ -4493,6 +4493,16 @@ function Studio() {
                         height={frameHeight}
                         onChange={setTemplateItems}
                         interactive={!playing}
+                        selectedId={selectedTemplateItem}
+                        onSelect={(id) => {
+                          setSelectedTemplateItem(id);
+                          if (id) {
+                            setSelectedWord(null);
+                            setSelectedSticker(null);
+                            setSelectedSound(null);
+                            setTab("templates");
+                          }
+                        }}
                         stack={
                           stackOn
                             ? {

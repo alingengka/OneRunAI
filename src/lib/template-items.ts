@@ -24,6 +24,20 @@ export type TemplateItemKind =
   | "head"
   | "bubble"
   | "tag";
+export type ItemColors = {
+  /** main text */
+  text?: string | undefined;
+  /** highlighted words, price tag, button… */
+  accent?: string | undefined;
+  /** card, box or bubble behind the text */
+  fill?: string | undefined;
+};
+
+/** The colours of the item being drawn (set by drawItem). */
+let paint: ItemColors = {};
+const T = (fallback: string) => paint.text || fallback;
+const F = (fallback: string) => paint.fill || fallback;
+
 export type CardTone = "light" | "dark" | "accent";
 
 export type TemplateItem = {
@@ -43,6 +57,8 @@ export type TemplateItem = {
   /** mix (Pink Pop): which side of the person, and the big word's lettering */
   pos?: "left" | "center" | "right" | undefined;
   lettering?: "bold" | "script" | undefined;
+  /** colours picked by hand; unset = the template's own */
+  colors?: ItemColors | undefined;
   /** moved by hand on the preview: offset as a fraction of the frame, and size */
   dx?: number | undefined;
   dy?: number | undefined;
@@ -292,8 +308,8 @@ function drawCard(
   time: number,
 ) {
   const tone: CardTone = item.kind === "end" ? "dark" : (item.tone ?? "light");
-  const bg = tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent;
-  const fg = tone === "dark" ? "#FFFFFF" : theme.ink;
+  const bg = F(tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent);
+  const fg = T(tone === "dark" ? "#FFFFFF" : theme.ink);
   const explain = theme.variant === "explain";
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
@@ -389,7 +405,7 @@ function drawBullets(
     ctx.shadowColor = "rgba(0,0,0,0.28)";
     ctx.shadowBlur = size * 0.5;
     ctx.shadowOffsetY = size * 0.15;
-    ctx.fillStyle = "#14285A";
+    ctx.fillStyle = F("#14285A");
     ctx.beginPath();
     ctx.roundRect(x, y, boxW, pillH, size * 0.28);
     ctx.fill();
@@ -412,7 +428,7 @@ function drawBullets(
       {
         size: s,
         weight: 700,
-        color: "#FFFFFF",
+        color: T("#FFFFFF"),
         accent: { color: theme.accent },
         maxWidth,
         italic: true,
@@ -445,7 +461,7 @@ function drawBar(
   const y = h * 0.085 - (1 - inT) * h * 0.02;
   ctx.save();
   ctx.globalAlpha = Math.min(inT, outT);
-  ctx.fillStyle = "#111111";
+  ctx.fillStyle = F("#111111");
   ctx.beginPath();
   ctx.roundRect(x, y, textW + padX * 2, boxH, s * 0.3);
   ctx.fill();
@@ -455,7 +471,7 @@ function drawBar(
     item.text,
     x + padX,
     y + boxH / 2 - s * 0.625,
-    { size: s, weight: 700, color: "#FFFFFF", accent: { color: theme.accent }, maxWidth },
+    { size: s, weight: 700, color: T("#FFFFFF"), accent: { color: theme.accent }, maxWidth },
     "left",
   );
   ctx.restore();
@@ -476,7 +492,7 @@ function drawTitle(
   const st: LineStyle = {
     size,
     weight: 700,
-    color: theme.ink,
+    color: T(theme.ink),
     accent: { box: theme.accent, text: theme.ink },
     maxWidth,
   };
@@ -507,7 +523,7 @@ function drawTitle(
   ctx.shadowColor = "rgba(0,0,0,0.28)";
   ctx.shadowBlur = size * 0.6;
   ctx.shadowOffsetY = size * 0.18;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = F("#FFFFFF");
   ctx.beginPath();
   ctx.roundRect(cx - boxW / 2, top, boxW, boxH, size * 0.34);
   ctx.fill();
@@ -546,7 +562,13 @@ function drawName(
     item.text,
     x,
     top + h * 0.012,
-    { size: h * 0.032, weight: 700, color: "#FFFFFF", accent: { color: theme.accent }, maxWidth },
+    {
+      size: h * 0.032,
+      weight: 700,
+      color: T("#FFFFFF"),
+      accent: { color: theme.accent },
+      maxWidth,
+    },
     "left",
   );
   if (item.small) {
@@ -556,7 +578,13 @@ function drawName(
       item.small,
       x,
       top + h * 0.012 + nameH,
-      { size: h * 0.022, weight: 400, color: "#FFFFFF", accent: { color: theme.accent }, maxWidth },
+      {
+        size: h * 0.022,
+        weight: 400,
+        color: T("#FFFFFF"),
+        accent: { color: theme.accent },
+        maxWidth,
+      },
       "left",
     );
   }
@@ -601,7 +629,7 @@ function drawMix(
       text: item.small,
       font: `500 ${h * 0.048}px ${sans}`,
       size: h * 0.048,
-      color: "#FFFFFF",
+      color: T("#FFFFFF"),
       delay: 0,
       glow: false,
     });
@@ -618,7 +646,7 @@ function drawMix(
       text: item.foot,
       font: `800 ${h * 0.056}px ${sans}`,
       size: h * 0.056,
-      color: "#FFFFFF",
+      color: T("#FFFFFF"),
       delay: 0.22,
       glow: false,
     });
@@ -700,12 +728,12 @@ function drawPrice(
   ctx.shadowColor = "rgba(0,0,0,0.3)";
   ctx.shadowBlur = h * 0.017;
   ctx.shadowOffsetY = h * 0.007;
-  ctx.fillStyle = theme.accent;
+  ctx.fillStyle = F(theme.accent);
   ctx.beginPath();
   ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, h * 0.0156);
   ctx.fill();
   ctx.shadowColor = "transparent";
-  ctx.fillStyle = theme.ink;
+  ctx.fillStyle = T(theme.ink);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   let y = -boxH / 2 + h * 0.0094;
@@ -725,7 +753,7 @@ function drawPrice(
     drawLines(ctx, theme.font, item.foot, 0, y, {
       size: sub,
       weight: 400,
-      color: theme.ink,
+      color: T(theme.ink),
       accent: { color: theme.ink },
       maxWidth: w * 0.5,
     });
@@ -776,7 +804,7 @@ function drawFeatures(
     ctx.shadowColor = "rgba(0,0,0,0.22)";
     ctx.shadowBlur = h * 0.012;
     ctx.shadowOffsetY = h * 0.004;
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = F("#FFFFFF");
     ctx.beginPath();
     ctx.roundRect(x0, y, boxW, pillH, h * 0.0115);
     ctx.fill();
@@ -806,7 +834,7 @@ function drawFeatures(
       {
         size: s,
         weight: 700,
-        color: theme.ink,
+        color: T(theme.ink),
         accent: { box: theme.accent, text: theme.ink },
         maxWidth,
       },
@@ -849,7 +877,7 @@ function drawCta(
   ctx.shadowColor = "rgba(0,0,0,0.35)";
   ctx.shadowBlur = h * 0.019;
   ctx.shadowOffsetY = h * 0.007;
-  ctx.fillStyle = theme.accent;
+  ctx.fillStyle = F(theme.accent);
   ctx.beginPath();
   ctx.roundRect(cx - boxW / 2, top, boxW, boxH, boxH / 2);
   ctx.fill();
@@ -857,7 +885,7 @@ function drawCta(
   drawLines(ctx, theme.font, text, cx, top + boxH / 2 - s * 0.625, {
     size: s,
     weight: 700,
-    color: theme.ink,
+    color: T(theme.ink),
     accent: { color: theme.ink },
     maxWidth: w * 0.7,
   });
@@ -907,8 +935,8 @@ function drawRank(
   const cardEnd = Math.min(item.end, item.start + RANK_CARD);
   if (time < cardEnd) {
     const tone: CardTone = item.tone ?? "dark";
-    const bg = tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent;
-    const fg = tone === "dark" ? "#FFFFFF" : theme.ink;
+    const bg = F(tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent);
+    const fg = T(tone === "dark" ? "#FFFFFF" : theme.ink);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
     const fade = easeOut((time - item.start) / 0.3);
@@ -1051,7 +1079,7 @@ function drawComment(
   const st: LineStyle = {
     size,
     weight: 700,
-    color: theme.ink,
+    color: T(theme.ink),
     accent: { box: theme.accent, text: theme.ink },
     maxWidth: maxText,
   };
@@ -1090,7 +1118,7 @@ function drawComment(
   ctx.shadowColor = "rgba(0,0,0,0.28)";
   ctx.shadowBlur = h * 0.012;
   ctx.shadowOffsetY = h * 0.004;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = F("#FFFFFF");
   ctx.beginPath();
   ctx.roundRect(x, top, boxW, boxH, h * 0.0156);
   ctx.moveTo(x + h * 0.024, top + boxH - 1);
@@ -1254,7 +1282,7 @@ function diaryPill(
   ctx.shadowColor = "rgba(0,0,0,0.18)";
   ctx.shadowBlur = 18 * u;
   ctx.shadowOffsetY = 4 * u;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = F("#FFFFFF");
   ctx.beginPath();
   ctx.roundRect(left, top, pw, ph, ph / 2);
   ctx.fill();
@@ -1338,7 +1366,7 @@ function drawDiaryTitle(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const tw = ctx.measureText(a1).width;
-  softText(ctx, a1, cx, y + lineH1 / 2, u);
+  softText(ctx, a1, cx, y + lineH1 / 2, u, T("#FFFFFF"));
   bow(ctx, cx - tw / 2 - 49 * u, y + lineH1 / 2, 62 * u);
   bow(ctx, cx + tw / 2 + 49 * u, y + lineH1 / 2, 62 * u);
   ctx.restore();
@@ -1424,7 +1452,7 @@ function drawChapter(
   ctx.shadowColor = "rgba(0,0,0,0.35)";
   ctx.shadowBlur = 26 * u;
   ctx.shadowOffsetY = 2 * u;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = T("#FFFFFF");
   ctx.fillText(a1, cx, y + fs1 * 0.55);
   ctx.restore();
   y += fs1 * 1.05 + 4 * u;
@@ -1461,7 +1489,7 @@ function drawChapter(
     ctx.textBaseline = "middle";
     ctx.shadowColor = "rgba(0,0,0,0.3)";
     ctx.shadowBlur = 14 * u;
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = T("#FFFFFF");
     ctx.fillText(a2, bx + boxW / 2, y + boxH / 2);
     ctx.restore();
     y += boxH;
@@ -1513,7 +1541,7 @@ function drawHead(
   ctx.shadowColor = "rgba(0,0,0,0.45)";
   ctx.shadowBlur = 6 * u;
   ctx.shadowOffsetY = 1 * u;
-  ctx.fillStyle = DIARY_CREAM;
+  ctx.fillStyle = T(DIARY_CREAM);
   ctx.save();
   ctx.globalAlpha *= clamp01(local / 0.4);
   ctx.font = `400 ${50 * u}px ${withFallback(SERIF_FONT, theme)}`;
@@ -1587,7 +1615,7 @@ function drawBubble(
   ctx.shadowColor = "rgba(0,0,0,0.2)";
   ctx.shadowBlur = 22 * u;
   ctx.shadowOffsetY = 6 * u;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = F("#FFFFFF");
   ctx.beginPath();
   ctx.roundRect(left, top, bw, bh, 30 * u);
   ctx.fill();
@@ -1608,7 +1636,7 @@ function drawBubble(
     const y = top + 17 * u + lh * (i + 0.5);
     for (const run of parseAccent(l)) {
       ctx.font = `${run.accent ? 800 : 600} ${size}px ${withFallback("'Inter'", theme)}`;
-      ctx.fillStyle = "#1D1B20";
+      ctx.fillStyle = T("#1D1B20");
       ctx.fillText(run.text, x, y);
       x += ctx.measureText(run.text).width;
     }
@@ -1655,7 +1683,7 @@ function drawTag(
     ctx.shadowColor = "rgba(0,0,0,0.55)";
     ctx.shadowBlur = 6 * u;
     ctx.shadowOffsetY = 1 * u;
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = T("#FFFFFF");
     ctx.fillText(text, cx, top + ph + 16 * u);
   }
   ctx.restore();
@@ -1768,7 +1796,13 @@ function drawItem(
       ctx.translate(-cx, -cy);
     }
   }
-  drawItemShape(ctx, w, h, item, theme, time);
+  paint = item.colors ?? {};
+  const own = item.colors?.accent ? { ...theme, accent: item.colors.accent } : theme;
+  try {
+    drawItemShape(ctx, w, h, item, own, time);
+  } finally {
+    paint = {};
+  }
   ctx.restore();
 }
 
