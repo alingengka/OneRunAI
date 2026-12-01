@@ -10,7 +10,7 @@ import { ITEM_DURATION, type TemplateItem } from "./template-items";
 export const suggestInput = z.object({
   language: z.enum(["lo", "th", "en"]).default("lo"),
   template: z
-    .enum(["podcast", "explain", "reply", "top5", "sell", "glow", "diary"])
+    .enum(["podcast", "explain", "reply", "top5", "sell", "glow", "diary", "tierlist"])
     .default("podcast"),
   duration: z
     .number()
@@ -80,6 +80,9 @@ const reply = z.object({
       }),
     )
     .default([]),
+  tiers: z
+    .array(z.object({ at: z.number(), tier: z.enum(["S", "A", "B", "C", "D"]), name: z.string() }))
+    .default([]),
   diary: z
     .array(
       z.object({
@@ -102,23 +105,26 @@ export function suggestPrompt(input: SuggestInput): string {
   const sell = input.template === "sell";
   const glow = input.template === "glow";
   const diary = input.template === "diary";
+  const tierlist = input.template === "tierlist";
   return [
     explain
       ? `You edit short vertical teaching videos in ${LANGUAGE[input.language]} in the "Explainer" style: white and navy full-screen cards build the key idea word by word, and topic bullets list steps or points.`
       : `You edit short vertical talking-head videos in ${LANGUAGE[input.language]} in the "Podcast Cards" style:`,
-    diary
-      ? 'Style "Daily Diary": a cute Pinterest / Gen Z vlog diary. title.small is a tiny pill like "my day"; title.text is the hook with one *word* (often a short English phrase) shown in handwriting. Also return "diary":[{"at":seconds,"kind":"chapter|head|bubble|tag","small":"…","text":"…","foot":"…","num":"","side":"left"}], 3 to 7 pieces through the video, not in the first 3 s: "chapter" when a new part of the day starts (small = a pill like "chapter 1" or "", text = 1-3 words with one *word* framed, e.g. "morning *routine*", foot = one short sentence or ""); "head" for numbered items or steps (num "1","2"…, text 1-4 words); "bubble" for a thought or a funny line the speaker says (text up to 10 words, side left or right); "tag" when food or a menu is shown (small "ເມນູ" or the label, text the dish). In this mode return "cards":[]. end.text is a short goodbye like "see you" with end.foot optional.'
-      : glow
-        ? 'Style "Pink Pop": the captions show one word at a time, and every 3 to 5 seconds a three-line keyword label pops in beside the speaker\'s head. Also return "mixes":[{"at":seconds,"l1":"1-3 small words","big":"1-2 words","l3":"1-3 words","pos":"right","script":false}]: one label every 3-5 s through the video (not in the first 3 s), at the caption start time when the idea is said; big = the single strongest word, shown huge in pink; l1/l3 are the words before and after it ("" if none); pos alternates "right" and "left" (sometimes "center"); script true for about one in three (italic serif lettering, for feelings or emphasis). In this mode return "cards":[] and no * marks.'
-        : sell
-          ? 'This video sells or reviews a product. Also return, when the speaker gives them: "price":{"at":seconds,"price":"99,000 ₭","old":"","sub":""} (the price exactly as said, with its currency; old = the price before a discount or ""; sub = a short condition like "today only" or ""); "features":[{"at":seconds,"items":["2-5 words","…"]}] (one list of 2-5 selling points, when the speaker lists them); "cta":{"at":seconds,"text":"2-3 words","sub":"…"} (the order button, near the end, e.g. "order now", sub how to order or ""). Use 2-4 cards only, never at the same time as the features list. Omit price if no price is said.'
-          : top5
-            ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
-            : reply
-              ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
-              : explain
-                ? "The speaker is full screen between cards."
-                : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
+    tierlist
+      ? 'This is a tier list video: the speaker ranks things into rows S (best), A, B, C, D. Return "tiers":[{"at":seconds,"tier":"S","name":"1-3 words"}]: one per item the speaker ranks, at the caption start time when they say which row it goes in, tier = the row they give it (if they only say good/bad, map best→S … worst→D), name = the item (short, or a single emoji if it fits). In this mode return "cards":[] and no * marks in names.'
+      : diary
+        ? 'Style "Daily Diary": a cute Pinterest / Gen Z vlog diary. title.small is a tiny pill like "my day"; title.text is the hook with one *word* (often a short English phrase) shown in handwriting. Also return "diary":[{"at":seconds,"kind":"chapter|head|bubble|tag","small":"…","text":"…","foot":"…","num":"","side":"left"}], 3 to 7 pieces through the video, not in the first 3 s: "chapter" when a new part of the day starts (small = a pill like "chapter 1" or "", text = 1-3 words with one *word* framed, e.g. "morning *routine*", foot = one short sentence or ""); "head" for numbered items or steps (num "1","2"…, text 1-4 words); "bubble" for a thought or a funny line the speaker says (text up to 10 words, side left or right); "tag" when food or a menu is shown (small "ເມນູ" or the label, text the dish). In this mode return "cards":[]. end.text is a short goodbye like "see you" with end.foot optional.'
+        : glow
+          ? 'Style "Pink Pop": the captions show one word at a time, and every 3 to 5 seconds a three-line keyword label pops in beside the speaker\'s head. Also return "mixes":[{"at":seconds,"l1":"1-3 small words","big":"1-2 words","l3":"1-3 words","pos":"right","script":false}]: one label every 3-5 s through the video (not in the first 3 s), at the caption start time when the idea is said; big = the single strongest word, shown huge in pink; l1/l3 are the words before and after it ("" if none); pos alternates "right" and "left" (sometimes "center"); script true for about one in three (italic serif lettering, for feelings or emphasis). In this mode return "cards":[] and no * marks.'
+          : sell
+            ? 'This video sells or reviews a product. Also return, when the speaker gives them: "price":{"at":seconds,"price":"99,000 ₭","old":"","sub":""} (the price exactly as said, with its currency; old = the price before a discount or ""; sub = a short condition like "today only" or ""); "features":[{"at":seconds,"items":["2-5 words","…"]}] (one list of 2-5 selling points, when the speaker lists them); "cta":{"at":seconds,"text":"2-3 words","sub":"…"} (the order button, near the end, e.g. "order now", sub how to order or ""). Use 2-4 cards only, never at the same time as the features list. Omit price if no price is said.'
+            : top5
+              ? 'This is a countdown / ranking video. Also return "ranks":[{"at":seconds,"num":"5","name":"2-5 words"}]: one per ranked item, at the caption start time when the speaker announces it, num as the speaker says it, name the item. In this mode return "cards":[] (each rank already opens with a full-screen number card).'
+              : reply
+                ? 'This video answers a viewer\'s comment or question: the comment is shown in a speech bubble for the whole video. Also return "comment":{"name":"","text":"…"}: the question or comment being answered, as the viewer would have written it (short, casual), taken from what the speaker reads out or answers; name is "" unless the speaker says it.'
+                : explain
+                  ? "The speaker is full screen between cards."
+                  : "the speaker is full screen, and at a few key moments a full-screen card shows the key words in big letters.",
     "From the timed captions, return JSON only, in this shape:",
     '{"title":{"small":"…","text":"…"},"cards":[{"at":12.3,"small":"…","text":"…","foot":"…","tone":"light"}],"bullets":[],"end":{"text":"…","foot":"…"}}',
     "Rules:",
@@ -263,6 +269,25 @@ export function itemsFromReply(
       });
     }
   }
+  // Tier List: each item pops in big, then flies into its row
+  let tierEnd = titleEnd;
+  [...answer.tiers]
+    .sort((a, b) => a.at - b.at)
+    .forEach((entry, i) => {
+      const name = clean(entry.name).replace(/\*/g, "");
+      const start = Math.max(entry.at, tierEnd + 0.2);
+      const end = Math.min(start + ITEM_DURATION.tier, endStart);
+      if (!name || end - start < 1 || i >= 25) return;
+      tierEnd = end;
+      items.push({
+        id: `ti-ai-tier-${i}`,
+        kind: "tier",
+        start: round(start),
+        end: round(end),
+        text: name.slice(0, 30),
+        tier: entry.tier,
+      });
+    });
   // Daily Diary: chapters, numbered headings, bubbles and menu tags, one at a time
   let diaryEnd = titleEnd;
   [...answer.diary]

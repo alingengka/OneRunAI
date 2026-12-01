@@ -3,7 +3,17 @@
  * card, the opening title, a name label and the end card.
  */
 import { useEffect, useRef, useState } from "react";
-import { Crosshair, Loader2, Palette, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import {
+  Crosshair,
+  ImagePlus,
+  Loader2,
+  Palette,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
 import { ColorSwatches } from "@/components/editor/ColorSwatches";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,7 +69,17 @@ const HAS_FILL: TemplateItemKind[] = [
   "comment",
   "bubble",
   "tag",
+  "tier",
+  "screen",
 ];
+
+const TIER_BG: Record<string, string> = {
+  S: "#FF7F7F",
+  A: "#FFBF7F",
+  B: "#FFDF7F",
+  C: "#FFFF7F",
+  D: "#BFFF7F",
+};
 
 const COLOR_PARTS: { key: keyof ItemColors; label: string }[] = [
   { key: "text", label: "ตัวอักษร" },
@@ -127,6 +147,10 @@ function fresh(
       return { ...base, text: "พิมพ์คำพูดตรงนี้", pos: "left" };
     case "tag":
       return { ...base, small: "ເມນູ", text: "ชื่อเมนู" };
+    case "tier":
+      return { ...base, text: "ชื่อไอเทม", tier: nextTier(items) };
+    case "screen":
+      return { ...base, text: "ทำแบบนี้", mark: "check", foot: "" };
     case "comment":
       // the whole clip: the comment stays while the person answers
       return {
@@ -136,6 +160,34 @@ function fresh(
         text: "พิมพ์คอมเมนต์ที่จะตอบ *ตรงนี้*",
         small: "ชื่อคนคอมเมนต์",
       };
+  }
+}
+
+/** Tier for a new item: the same as the last one added, S to start. */
+function nextTier(items: TemplateItem[]): TemplateItem["tier"] {
+  const last = [...items].reverse().find((i) => i.kind === "tier");
+  return last?.tier ?? "S";
+}
+
+/** A screenshot shrunk to at most 1080px, as a WebP (or PNG) data URL. */
+async function screenshotFromFile(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("เปิดรูปนี้ไม่ได้"));
+      el.src = url;
+    });
+    const scale = Math.min(1, 1080 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const webp = canvas.toDataURL("image/webp", 0.82);
+    return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -304,17 +356,20 @@ export function TemplateItemsPanel({
             item.kind === "price" ||
             item.kind === "mix" ||
             item.kind === "chapter" ||
-            item.kind === "tag") && (
+            item.kind === "tag" ||
+            (item.kind === "screen" && !item.image)) && (
             <Input
               value={item.small ?? ""}
               placeholder={
                 item.kind === "price"
                   ? "ราคาเดิม (ขีดฆ่า, ไม่ใส่ก็ได้)"
-                  : item.kind === "tag"
-                    ? "คำบนป้าย เช่น ເມນູ"
-                    : item.kind === "chapter"
-                      ? "ป้ายเล็กด้านบน เช่น chapter 1 (ไม่ใส่ก็ได้)"
-                      : "บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
+                  : item.kind === "screen"
+                    ? "ข้อความใหญ่แทนภาพ (ถ้ายังไม่มีรูป)"
+                    : item.kind === "tag"
+                      ? "คำบนป้าย เช่น ເມນູ"
+                      : item.kind === "chapter"
+                        ? "ป้ายเล็กด้านบน เช่น chapter 1 (ไม่ใส่ก็ได้)"
+                        : "บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
               }
               onChange={(e) => update(item.id, { small: e.target.value })}
               className="h-8 text-xs"
@@ -340,7 +395,11 @@ export function TemplateItemsPanel({
                       ? "ราคา เช่น 99,000 ₭"
                       : item.kind === "cta"
                         ? "ข้อความบนปุ่ม"
-                        : "ข้อความหลัก"
+                        : item.kind === "tier"
+                          ? "ชื่อไอเทม หรืออีโมจิ"
+                          : item.kind === "screen"
+                            ? "ป้ายใต้ภาพ เช่น ทำแบบนี้"
+                            : "ข้อความหลัก"
               }
               onChange={(e) => update(item.id, { text: e.target.value })}
               className="h-9 text-sm font-semibold"
@@ -459,6 +518,84 @@ export function TemplateItemsPanel({
             </div>
           )}
 
+          {item.kind === "tier" && (
+            <div className="flex gap-1" role="radiogroup" aria-label="แถวอันดับ">
+              {(["S", "A", "B", "C", "D"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={(item.tier ?? "S") === k}
+                  onClick={() => update(item.id, { tier: k })}
+                  className={cn(
+                    "h-8 w-9 rounded-md border text-sm font-bold text-[#1D1B18]",
+                    (item.tier ?? "S") === k ? "ring-2 ring-primary" : "opacity-60",
+                  )}
+                  style={{ background: TIER_BG[k] }}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+          )}
+          {item.kind === "screen" && (
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-border p-2 text-xs text-muted-foreground hover:border-primary/60">
+                {item.image ? (
+                  <img src={item.image} alt="" className="h-12 w-16 rounded object-cover" />
+                ) : (
+                  <ImagePlus className="h-5 w-5" />
+                )}
+                <span>{item.image ? "เปลี่ยนภาพหน้าจอ" : "เลือกภาพหน้าจอ (ขึ้นครึ่งบนของจอ)"}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    void screenshotFromFile(file).then(
+                      (image) => update(item.id, { image }),
+                      (error: unknown) =>
+                        toast.error(error instanceof Error ? error.message : "ใส่รูปไม่สำเร็จ"),
+                    );
+                  }}
+                />
+              </label>
+              <div className="flex gap-1" role="radiogroup" aria-label="เครื่องหมาย">
+                {(
+                  [
+                    [undefined, "ไม่มี"],
+                    ["check", "✓ ถูก"],
+                    ["x", "✕ ผิด"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={item.mark === value}
+                    onClick={() => update(item.id, { mark: value })}
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5 text-xs",
+                      item.mark === value
+                        ? "border-primary bg-primary/10"
+                        : "border-border text-muted-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <Input
+                value={item.foot ?? ""}
+                placeholder="โน้ตลายมือสีแดง (ไม่ใส่ก็ได้)"
+                onChange={(e) => update(item.id, { foot: e.target.value })}
+                className="h-8 text-xs"
+              />
+            </div>
+          )}
           {colorsOf === item.id && (
             <div className="space-y-2.5 rounded-md border border-border bg-secondary/40 p-2">
               {COLOR_PARTS.filter(

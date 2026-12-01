@@ -10,7 +10,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   drawStackCaption,
   drawTemplateItems,
+  hasChrome,
   isMovable,
+  loadTemplateImages,
   itemsAt,
   loadTemplateFont,
   placedBounds,
@@ -82,7 +84,8 @@ export function TemplateItemsOverlay({
   const shown = drag
     ? items.map((item) => (item.id === drag.id ? { ...item, ...drag.patch } : item))
     : items;
-  const visible = itemsAt(shown, time).length > 0 || !!stack?.line;
+  const chrome = hasChrome(theme);
+  const visible = chrome || itemsAt(shown, time).length > 0 || !!stack?.line;
 
   // the window listeners read the latest values through this
   const live = useRef({ shown, items, time, theme, selected, drag, onChange });
@@ -95,6 +98,19 @@ export function TemplateItemsOverlay({
       alive = false;
     };
   }, [theme]);
+  // screenshots and tier pictures: redraw once they are decoded
+  const pictures = items
+    .map((item) => item.image)
+    .filter(Boolean)
+    .join("|");
+  useEffect(() => {
+    if (!pictures) return;
+    let alive = true;
+    void loadTemplateImages(live.current.items).then(() => alive && setFontReady((n) => n + 1));
+    return () => {
+      alive = false;
+    };
+  }, [pictures]);
 
   useEffect(() => {
     if (!editable) setOwnSelected(null);
@@ -268,7 +284,7 @@ export function TemplateItemsOverlay({
     }
   }, [shown, theme, time, width, height, fontReady, stack, editable, selected]);
 
-  if (!items.length && !stack) return null;
+  if (!items.length && !stack && !chrome) return null;
   return (
     <canvas
       ref={ref}

@@ -99,3 +99,24 @@ console.log("template AI tests passed");
   assert(pieces[1]!.kind === "head" && pieces[1]!.num === "1", "heading gets a number");
   assert(pieces[2]!.pos === "left", "bubble gets a side");
 }
+
+// Tier List: items keep their rows and never overlap
+{
+  const items = itemsFromReply(
+    JSON.stringify({
+      title: { text: "จัดอันดับ *ของกิน*" },
+      cards: [],
+      tiers: [
+        { at: 4, tier: "S", name: "ข้าวเหนียว" },
+        { at: 5, tier: "B", name: "🍜" },
+        { at: 9, tier: "D", name: "*ผัก*" },
+      ],
+      end: { text: "ติดตาม" },
+    }),
+    20,
+  );
+  const tiers = items.filter((i) => i.kind === "tier");
+  assert(tiers.length === 3, "all tier items kept");
+  assert(tiers[1]!.tier === "B" && tiers[2]!.text === "ผัก", "rows kept, stars dropped");
+  tiers.slice(1).forEach((t, i) => assert(t.start >= tiers[i]!.end, "tier items never overlap"));
+}

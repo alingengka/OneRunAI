@@ -23,7 +23,9 @@ export type TemplateItemKind =
   | "chapter"
   | "head"
   | "bubble"
-  | "tag";
+  | "tag"
+  | "tier"
+  | "screen";
 export type ItemColors = {
   /** main text */
   text?: string | undefined;
@@ -57,6 +59,11 @@ export type TemplateItem = {
   /** mix (Pink Pop): which side of the person, and the big word's lettering */
   pos?: "left" | "center" | "right" | undefined;
   lettering?: "bold" | "script" | undefined;
+  /** tier (Tier List): the row it goes into */
+  tier?: "S" | "A" | "B" | "C" | "D" | undefined;
+  /** screen (Split Tutorial): the screenshot (a small data URL) and its badge */
+  image?: string | undefined;
+  mark?: "check" | "x" | undefined;
   /** colours picked by hand; unset = the template's own */
   colors?: ItemColors | undefined;
   /** moved by hand on the preview: offset as a fraction of the frame, and size */
@@ -76,7 +83,7 @@ export type TemplateTheme = {
    * explain: cards build word by word with a highlighter bar under accent
    * words (Explainer); podcast (default): the big words pop in boxed.
    */
-  variant?: "podcast" | "explain" | "diary" | undefined;
+  variant?: "podcast" | "explain" | "diary" | "tierlist" | "tutorial" | "editorial" | undefined;
 };
 
 export const ITEM_LABELS: Record<TemplateItemKind, string> = {
@@ -96,6 +103,8 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   head: "หัวข้อมีเลข",
   bubble: "กล่องคำพูด",
   tag: "ป้ายเมนู",
+  tier: "ไอเทมจัดอันดับ",
+  screen: "ภาพหน้าจอ",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -116,6 +125,8 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   head: 3,
   bubble: 2.6,
   tag: 3,
+  tier: 2.4,
+  screen: 4,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
@@ -135,6 +146,8 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
     mix: 9,
     head: 9,
     tag: 9,
+    tier: 9,
+    screen: 1,
     bubble: 9,
     chapter: 9,
     title: 10,
@@ -1693,8 +1706,10 @@ export type Box = { x: number; y: number; w: number; h: number };
 
 /** Can be dragged and resized: everything but the full-screen cards. */
 export function isMovable(item: TemplateItem, theme: TemplateTheme): boolean {
-  if (item.kind === "card") return false;
+  if (item.kind === "card" || item.kind === "tier" || item.kind === "screen") return false;
   if (item.kind === "end") return theme.variant === "diary";
+  // Editorial Blue: the title is a full-screen card too
+  if (item.kind === "title") return theme.variant !== "editorial";
   return true;
 }
 
@@ -1806,6 +1821,606 @@ function drawItem(
   ctx.restore();
 }
 
+/* ------------------------ Video layout and chrome ------------------------- */
+
+/** Where the video sits when a template does not show it full screen (fractions of the frame). */
+export type VideoBox = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 0 = keep the top of the picture, 0.5 = the middle */
+  focusY: number;
+  /** corner radius, fraction of the frame height */
+  radius: number;
+  /** colour around the box */
+  bg: string;
+};
+
+const TIER_TOP = 840 / 1920;
+const EDITORIAL_FRAME = { x: 60 / 1080, y: 470 / 1920, w: 960 / 1080, h: 900 / 1920 };
+
+/** The video's place at `time`, or null for full screen. */
+export function videoBoxAt(
+  theme: TemplateTheme,
+  items: TemplateItem[],
+  time: number,
+): VideoBox | null {
+  if (theme.variant === "tierlist")
+    return { x: 0, y: 0, w: 1, h: TIER_TOP, focusY: 0.35, radius: 0, bg: "#0F0F10" };
+  if (theme.variant === "editorial")
+    return { ...EDITORIAL_FRAME, focusY: 0.4, radius: 34 / 1920, bg: "#0B0B0C" };
+  if (
+    theme.variant === "tutorial" &&
+    items.some((i) => i.kind === "screen" && time >= i.start && time < i.end)
+  )
+    return { x: 0, y: 0.5, w: 1, h: 0.5, focusY: 0.35, radius: 0, bg: "#F1F0EC" };
+  return null;
+}
+
+/** Draws `image` (sized like the frame) cover-cropped into the box, clipped to its corners. */
+export function drawVideoInBox(
+  ctx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  w: number,
+  h: number,
+  box: VideoBox,
+) {
+  const bx = box.x * w;
+  const by = box.y * h;
+  const bw = box.w * w;
+  const bh = box.h * h;
+  const scale = Math.max(bw / w, bh / h);
+  const dw = w * scale;
+  const dh = h * scale;
+  ctx.save();
+  ctx.fillStyle = box.bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, box.radius * h);
+  ctx.clip();
+  ctx.drawImage(image, bx + (bw - dw) / 2, by + (bh - dh) * box.focusY, dw, dh);
+  ctx.restore();
+}
+
+/** Same placement for a video element on the preview: CSS transform + clip-path. */
+export function videoBoxCss(box: VideoBox | null, w: number, h: number) {
+  if (!box || !w || !h) return null;
+  const bx = box.x * w;
+  const by = box.y * h;
+  const bw = box.w * w;
+  const bh = box.h * h;
+  const s = Math.max(bw / w, bh / h);
+  const dx = bx + (bw - w * s) / 2;
+  const dy = by + (bh - h * s) * box.focusY;
+  const px = (v: number) => `${Math.round(v * 100) / 100}px`;
+  return {
+    transform: `translate(${px(dx)}, ${px(dy)}) scale(${s})`,
+    transformOrigin: "0 0",
+    clipPath: `inset(${px((by - dy) / s)} ${px(w - (bx + bw - dx) / s)} ${px(h - (by + bh - dy) / s)} ${px((bx - dx) / s)} round ${px((box.radius * h) / s)})`,
+  };
+}
+
+/** Templates that draw around the video even with no cards yet. */
+export function hasChrome(theme: TemplateTheme): boolean {
+  return theme.variant === "tierlist" || theme.variant === "editorial";
+}
+
+/** What a template draws around the video: the tier board, the camera frame. */
+function drawChrome(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  items: TemplateItem[],
+  time: number,
+  theme: TemplateTheme,
+) {
+  if (theme.variant === "tierlist") drawTierBoard(ctx, w, h, items, time, theme);
+  else if (theme.variant === "editorial") drawViewfinder(ctx, w, h);
+}
+
+/** Editorial Blue: dark surround, rounded window, camera HUD in its corners. */
+function drawViewfinder(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const u = h / 1920;
+  const x = EDITORIAL_FRAME.x * w;
+  const y = EDITORIAL_FRAME.y * h;
+  const fw = EDITORIAL_FRAME.w * w;
+  const fh = EDITORIAL_FRAME.h * h;
+  ctx.save();
+  ctx.fillStyle = "#0B0B0C";
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.roundRect(x, y, fw, fh, 34 * u);
+  ctx.fill("evenodd");
+  ctx.font = `500 ${26 * u}px 'Inter', system-ui, sans-serif`;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 4 * u;
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+  ctx.fillText("24 FPS", x + 26 * u, y + 22 * u);
+  ctx.fillText("F/2.8", x + 26 * u, y + fh - 48 * u);
+  ctx.textAlign = "right";
+  ctx.fillText("1/50", x + fw - 26 * u, y + 22 * u);
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    ctx.roundRect(
+      x + fw - 26 * u - (5 - i) * 13 * u + 4 * u,
+      y + fh - 50 * u,
+      9 * u,
+      22 * u,
+      2 * u,
+    );
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* ------------------------------- Tier List -------------------------------- */
+
+export const TIERS = ["S", "A", "B", "C", "D"] as const;
+const TIER_COLORS: Record<string, string> = {
+  S: "#FF7F7F",
+  A: "#FFBF7F",
+  B: "#FFDF7F",
+  C: "#FFFF7F",
+  D: "#BFFF7F",
+};
+const TB = { top: 840, row: 216, x0: 254, sq: 168, gap: 16, big: 340 };
+const FLY = 0.45;
+const tierHold = (item: TemplateItem) =>
+  Math.min(1.4, Math.max(0.45, (item.end - item.start) * 0.55));
+
+/** Text inside a square, wrapped at spaces and shrunk to fit. */
+function squareText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  side: number,
+  size: number,
+  font: string,
+  color: string,
+) {
+  const plain = text.replace(/\*/g, "").trim() || "?";
+  const emoji = /^\p{Extended_Pictographic}/u.test(plain) && [...plain].length <= 4;
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  if (emoji) {
+    ctx.font = `${side * 0.5}px system-ui, sans-serif`;
+    ctx.fillText(plain, cx, cy);
+    return;
+  }
+  const words = plain.split(/\s+/);
+  let s = size;
+  let lines: string[] = [plain];
+  for (let k = 0; k < 14; k++) {
+    ctx.font = `700 ${s}px ${font}`;
+    lines = [];
+    let line = "";
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > side * 0.86) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    if (line) lines.push(line);
+    const fits =
+      lines.every((l) => ctx.measureText(l).width <= side * 0.86) &&
+      lines.length * s * 1.15 <= side * 0.86;
+    if (fits) break;
+    s *= 0.9;
+  }
+  lines.forEach((l, i) => ctx.fillText(l, cx, cy + (i - (lines.length - 1) / 2) * s * 1.15));
+}
+
+function drawTierBoard(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  items: TemplateItem[],
+  time: number,
+  theme: TemplateTheme,
+) {
+  const u = h / 1920;
+  const ox = w / 2 - 540 * u;
+  const top = TB.top * u;
+  ctx.save();
+  ctx.fillStyle = paintBoard();
+  ctx.fillRect(0, top, w, h - top);
+  TIERS.forEach((k, i) => {
+    const y = top + i * TB.row * u;
+    ctx.fillStyle = TIER_COLORS[k]!;
+    ctx.fillRect(0, y, ox + 230 * u, TB.row * u);
+    ctx.fillStyle = "#1D1B18";
+    ctx.font = `800 ${58 * u}px 'Inter', system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(k, (ox + 230 * u) / 2 + ox / 2, y + (TB.row * u) / 2);
+    if (i) {
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.fillRect(ox + 230 * u, y, w, 1.5 * u);
+    }
+  });
+  const placed = items
+    .filter((i) => i.kind === "tier" && time >= i.start)
+    .sort((a, b) => a.start - b.start);
+  const slot = (item: TemplateItem) => {
+    const k = item.tier ?? "S";
+    const same = placed.filter((x) => (x.tier ?? "S") === k);
+    const i = same.indexOf(item);
+    const r = TIERS.indexOf(k);
+    return {
+      x: ox + (TB.x0 + i * (TB.sq + TB.gap)) * u,
+      y: top + (r * TB.row + (TB.row - TB.sq) / 2) * u,
+    };
+  };
+  const bigCx = ox + (540 + 110) * u;
+  const bigCy = top + (30 + TB.big / 2) * u;
+  const flying: TemplateItem[] = [];
+  for (const item of placed) {
+    const local = time - item.start;
+    const hold = tierHold(item);
+    if (local < hold + FLY) {
+      flying.push(item);
+      continue;
+    }
+    const p = slot(item);
+    tierSquare(
+      ctx,
+      item,
+      p.x + (TB.sq * u) / 2,
+      p.y + (TB.sq * u) / 2,
+      TB.sq * u,
+      26 * u,
+      28 * u,
+      theme,
+    );
+  }
+  // newest on top
+  for (const fly of flying) {
+    const local = time - fly.start;
+    const hold = tierHold(fly);
+    const p = slot(fly);
+    const to = { x: p.x + (TB.sq * u) / 2, y: p.y + (TB.sq * u) / 2 };
+    const f = easeOut((local - hold) / FLY);
+    const pop = local < 0.3 ? 0.6 + 0.4 * easeOut(local / 0.3) : 1;
+    const side = (TB.big + (TB.sq - TB.big) * f) * u * pop;
+    tierSquare(
+      ctx,
+      fly,
+      bigCx + (to.x - bigCx) * f,
+      bigCy + (to.y - bigCy) * f,
+      side,
+      (52 + (26 - 52) * f) * u,
+      (56 + (28 - 56) * f) * u,
+      theme,
+    );
+  }
+  ctx.restore();
+}
+
+const paintBoard = () => F("#0F0F10");
+
+function tierSquare(
+  ctx: CanvasRenderingContext2D,
+  item: TemplateItem,
+  cx: number,
+  cy: number,
+  side: number,
+  radius: number,
+  size: number,
+  theme: TemplateTheme,
+) {
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = side * 0.12;
+  ctx.shadowOffsetY = side * 0.04;
+  ctx.fillStyle = item.colors?.fill || "#FFFFFF";
+  ctx.beginPath();
+  ctx.roundRect(cx - side / 2, cy - side / 2, side, side, radius);
+  ctx.fill();
+  ctx.restore();
+  const img = item.image ? templateImage(item.image) : null;
+  if (img) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(cx - side / 2, cy - side / 2, side, side, radius);
+    ctx.clip();
+    const s = Math.max(side / img.naturalWidth, side / img.naturalHeight);
+    ctx.drawImage(
+      img,
+      cx - (img.naturalWidth * s) / 2,
+      cy - (img.naturalHeight * s) / 2,
+      img.naturalWidth * s,
+      img.naturalHeight * s,
+    );
+    ctx.restore();
+    return;
+  }
+  squareText(ctx, item.text, cx, cy, side, size, theme.font, item.colors?.text || "#1D1B18");
+}
+
+/* ----------------------------- Split Tutorial ----------------------------- */
+
+const images = new Map<string, HTMLImageElement>();
+
+/** A decoded picture for a data URL, or null while it loads. */
+function templateImage(src: string): HTMLImageElement | null {
+  if (typeof Image === "undefined") return null;
+  let img = images.get(src);
+  if (!img) {
+    img = new Image();
+    img.src = src;
+    images.set(src, img);
+  }
+  return img.complete && img.naturalWidth ? img : null;
+}
+
+/** Decodes every picture the items use, so the first frames have them. */
+export async function loadTemplateImages(items: TemplateItem[]): Promise<void> {
+  if (typeof Image === "undefined") return;
+  await Promise.all(
+    items
+      .filter((i) => i.image)
+      .map(async (i) => {
+        templateImage(i.image!);
+        await images
+          .get(i.image!)
+          ?.decode()
+          .catch(() => undefined);
+      }),
+  );
+}
+
+/** The screenshot panel over the top half (the video moves to the bottom half). */
+function drawScreen(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const local = time - item.start;
+  const half = h / 2;
+  ctx.save();
+  ctx.fillStyle = F("#F1F0EC");
+  ctx.fillRect(0, 0, w, half);
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(0, half - 3 * u, w, 6 * u);
+  const t = easeOut(local / 0.32);
+  ctx.globalAlpha = clamp01(local / 0.2);
+  ctx.translate(w / 2, half / 2);
+  ctx.scale(0.9 + 0.1 * t, 0.9 + 0.1 * t);
+  ctx.translate(-w / 2, -half / 2);
+  const img = item.image ? templateImage(item.image) : null;
+  let box = { x: w / 2 - 430 * u, y: half / 2 - 320 * u, w: 860 * u, h: 640 * u };
+  if (img) {
+    const s = Math.min((900 * u) / img.naturalWidth, (760 * u) / img.naturalHeight);
+    const iw = img.naturalWidth * s;
+    const ih = img.naturalHeight * s;
+    box = { x: w / 2 - iw / 2, y: half / 2 - ih / 2, w: iw, h: ih };
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.22)";
+    ctx.shadowBlur = 50 * u;
+    ctx.shadowOffsetY = 18 * u;
+    ctx.beginPath();
+    ctx.roundRect(box.x, box.y, box.w, box.h, 28 * u);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(box.x, box.y, box.w, box.h, 28 * u);
+    ctx.clip();
+    ctx.drawImage(img, box.x, box.y, box.w, box.h);
+    ctx.restore();
+  } else if (item.small) {
+    // no picture: the panel shows a big line instead
+    drawLines(ctx, theme.font, item.small, w / 2, half / 2 - 60 * u, {
+      size: 96 * u,
+      weight: 700,
+      color: T("#1D1B18"),
+      accent: { box: theme.accent, text: theme.ink },
+      maxWidth: 900 * u,
+    });
+  } else {
+    ctx.fillStyle = "#DCDAD4";
+    ctx.beginPath();
+    ctx.roundRect(box.x, box.y, box.w, box.h, 28 * u);
+    ctx.fill();
+    ctx.fillStyle = "#8A877F";
+    ctx.font = `400 ${46 * u}px ${theme.font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("ภาพหน้าจอ", w / 2, half / 2);
+  }
+  // badge: green ✓ / red ✕ with the note, over the bottom edge of the picture
+  const note = item.text.replace(/\*/g, "").trim();
+  if (note) {
+    const mark = item.mark === "check" ? "✓ " : item.mark === "x" ? "✕ " : "";
+    const label = `${mark}${note}`;
+    const fs = 40 * u;
+    ctx.font = `800 ${fs}px 'Inter', ${theme.font}`;
+    const tw = Math.min(ctx.measureText(label).width, 860 * u);
+    const pw = tw + 48 * u;
+    const ph = fs + 30 * u;
+    const bx = w / 2 - pw / 2;
+    const by = Math.min(half - ph - 24 * u, box.y + box.h - ph / 2);
+    const pop = easeOut((local - 0.18) / 0.28);
+    ctx.save();
+    ctx.globalAlpha *= clamp01((local - 0.18) / 0.15);
+    ctx.translate(w / 2, by + ph / 2);
+    ctx.scale(0.7 + 0.3 * pop, 0.7 + 0.3 * pop);
+    ctx.translate(-w / 2, -(by + ph / 2));
+    ctx.shadowColor = "rgba(0,0,0,0.25)";
+    ctx.shadowBlur = 16 * u;
+    ctx.fillStyle =
+      item.mark === "check" ? "#16A34A" : item.mark === "x" ? "#E5322D" : theme.accent;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, pw, ph, ph / 2);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = item.mark ? "#FFFFFF" : theme.ink;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, w / 2, by + ph / 2 + 2 * u, 860 * u);
+    ctx.restore();
+  }
+  // red hand-written note, tilted at the top right of the picture
+  if (item.foot) {
+    ctx.save();
+    ctx.globalAlpha *= clamp01((local - 0.35) / 0.25);
+    ctx.translate(Math.min(w - 60 * u, box.x + box.w - 40 * u), Math.max(70 * u, box.y - 10 * u));
+    ctx.rotate(-0.08);
+    ctx.font = `700 ${64 * u}px 'Caveat', ${theme.font}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 10 * u;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineJoin = "round";
+    ctx.strokeText(item.foot, 0, 0, 700 * u);
+    ctx.fillStyle = "#E5322D";
+    ctx.fillText(item.foot, 0, 0, 700 * u);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/* ----------------------------- Editorial Blue ----------------------------- */
+
+const SERIF = "'Instrument Serif'";
+
+/**
+ * Full-screen editorial card: a contrast panel wipes across, the card follows;
+ * a small bold caps line, then big serif words that blur in one by one.
+ */
+function drawEditorialCard(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const local = time - item.start;
+  const tone: CardTone =
+    item.tone ?? (item.kind === "end" ? "accent" : item.kind === "title" ? "light" : "accent");
+  const bg = F(tone === "light" ? theme.light : tone === "dark" ? theme.dark : theme.accent);
+  const fg = T(tone === "light" ? theme.accent : "#FFFFFF");
+  const lead = tone === "light" ? theme.accent : theme.light;
+  // wipe: lead panel, then the card, both from the left
+  const wipe = (t: number) => easeOut(t) * w;
+  ctx.save();
+  ctx.fillStyle = lead;
+  ctx.fillRect(0, 0, wipe(local / 0.32), h);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, wipe((local - 0.11) / 0.32), h);
+  ctx.beginPath();
+  ctx.rect(0, 0, wipe((local - 0.11) / 0.32), h);
+  ctx.clip();
+  const maxW = 920 * u;
+  const words = parseAccent(item.text).flatMap((run) =>
+    run.text
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((t) => ({ text: t, accent: run.accent })),
+  );
+  // the big line: words on lines that fit
+  let size = 230 * u;
+  let lines: { text: string; accent: boolean }[][] = [];
+  for (let k = 0; k < 16; k++) {
+    lines = [];
+    let line: { text: string; accent: boolean }[] = [];
+    let lw = 0;
+    for (const word of words) {
+      ctx.font = `${word.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
+      const ww = ctx.measureText(word.text).width;
+      const space = line.length ? size * 0.25 : 0;
+      if (line.length && lw + space + ww > maxW) {
+        lines.push(line);
+        line = [word];
+        lw = ww;
+      } else {
+        line.push(word);
+        lw += space + ww;
+      }
+    }
+    if (line.length) lines.push(line);
+    const widest = Math.max(
+      ...lines.map((l) =>
+        l.reduce((sum, wd, i) => {
+          ctx.font = `${wd.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
+          return sum + ctx.measureText(wd.text).width + (i ? size * 0.25 : 0);
+        }, 0),
+      ),
+      0,
+    );
+    if (widest <= maxW && lines.length <= 3) break;
+    size *= 0.9;
+  }
+  const lineH = size * 0.98;
+  const smallH = item.small ? 46 * u * 1.15 + 14 * u : 0;
+  const footH = item.foot ? 40 * u + 64 * u * 1.1 : 0;
+  let y = h / 2 - (smallH + lines.length * lineH + footH) / 2;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  const start = 0.3;
+  if (item.small) {
+    ctx.globalAlpha = clamp01((local - start) / 0.3);
+    ctx.font = `800 ${46 * u}px 'Inter', ${theme.font}`;
+    ctx.fillStyle = fg;
+    ctx.fillText(item.small.replace(/\*/g, "").toUpperCase(), w / 2, y + 23 * u, maxW);
+    y += smallH;
+  }
+  let n = 0;
+  for (const line of lines) {
+    const widths = line.map((wd) => {
+      ctx.font = `${wd.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
+      return ctx.measureText(wd.text).width;
+    });
+    const total = widths.reduce((a, b) => a + b, 0) + (line.length - 1) * size * 0.25;
+    let x = w / 2 - total / 2;
+    line.forEach((wd, i) => {
+      const t = clamp01((local - start - 0.08 - n * 0.12) / 0.38);
+      n++;
+      ctx.font = `${wd.accent ? "italic " : ""}400 ${size}px ${SERIF}, ${theme.font}`;
+      ctx.textAlign = "left";
+      ctx.globalAlpha = 0.12 + 0.88 * t;
+      if (t < 1) {
+        // soft blur: a few offset copies while it comes in
+        ctx.globalAlpha = 0.12 + 0.5 * t;
+        for (const off of [-1, 1]) {
+          ctx.fillStyle = fg;
+          ctx.fillText(wd.text, x + off * (1 - t) * 10 * u, y + lineH / 2 + (1 - t) * size * 0.3);
+        }
+        ctx.globalAlpha = t;
+      }
+      ctx.fillStyle = fg;
+      ctx.fillText(wd.text, x, y + lineH / 2 + (1 - easeOut(t)) * size * 0.3);
+      // a hairline stroke thickens the thin serif, as in Edit Center
+      ctx.lineWidth = size * 0.018;
+      ctx.strokeStyle = fg;
+      ctx.strokeText(wd.text, x, y + lineH / 2 + (1 - easeOut(t)) * size * 0.3);
+      x += widths[i]! + size * 0.25;
+    });
+    y += lineH;
+  }
+  if (item.foot) {
+    ctx.globalAlpha = clamp01((local - start - 0.1 - n * 0.12) / 0.3);
+    ctx.textAlign = "center";
+    ctx.font = `800 ${64 * u}px 'Inter', ${theme.font}`;
+    ctx.fillStyle = fg;
+    ctx.fillText(item.foot.replace(/\*/g, "").toUpperCase(), w / 2, y + 40 * u + 32 * u, maxW);
+  }
+  ctx.restore();
+}
+
 /** Draws every item on screen at `time` onto a w×h canvas. */
 export function drawTemplateItems(
   ctx: CanvasRenderingContext2D,
@@ -1815,7 +2430,11 @@ export function drawTemplateItems(
   time: number,
   theme: TemplateTheme,
 ) {
-  for (const item of itemsAt(items, time)) drawItem(ctx, w, h, item, theme, time);
+  drawChrome(ctx, w, h, items, time, theme);
+  for (const item of itemsAt(items, time)) {
+    // tier items live on the board (drawChrome)
+    if (item.kind !== "tier") drawItem(ctx, w, h, item, theme, time);
+  }
 }
 
 function drawItemShape(
@@ -1827,7 +2446,13 @@ function drawItemShape(
   time: number,
 ) {
   const diary = theme.variant === "diary";
-  if (diary && (item.kind === "end" || item.kind === "chapter"))
+  if (item.kind === "screen") drawScreen(ctx, w, h, item, theme, time);
+  else if (
+    theme.variant === "editorial" &&
+    (item.kind === "card" || item.kind === "title" || item.kind === "end")
+  )
+    drawEditorialCard(ctx, w, h, item, theme, time);
+  else if (diary && (item.kind === "end" || item.kind === "chapter"))
     drawChapter(ctx, w, h, item, theme, time);
   else if (diary && item.kind === "title") drawDiaryTitle(ctx, w, h, item, theme, time);
   else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);

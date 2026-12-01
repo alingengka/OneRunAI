@@ -211,7 +211,13 @@ import {
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { TemplateItemsOverlay } from "@/components/editor/TemplateItemsOverlay";
 import { TemplateItemsPanel } from "@/components/editor/TemplateItemsPanel";
-import { ITEM_LABELS, type TemplateItem } from "@/lib/template-items";
+import {
+  ITEM_LABELS,
+  videoBoxAt,
+  videoBoxCss,
+  type TemplateItem,
+  type VideoBox,
+} from "@/lib/template-items";
 import { suggestTemplateCards } from "@/lib/template-ai.functions";
 import { lookById, TEMPLATE_KINDS, templateById, templateOf, templateTheme } from "@/lib/templates";
 import { safeLocalStorage } from "@/lib/safe-storage";
@@ -847,11 +853,16 @@ function Studio() {
   const transformRef = useRef("");
   useEffect(() => {
     transformRef.current = ""; // a new <video> element starts untransformed
+    clipRef.current = "";
   }, [videoUrl]);
   const scenesRef = useRef(scenes);
   scenesRef.current = scenes;
   const sceneElementsRef = useRef(sceneElements);
   sceneElementsRef.current = sceneElements;
+  /** Tier List / Split Tutorial / Editorial Blue: where the video sits at a time */
+  const videoBoxRef = useRef<(t: number) => VideoBox | null>(() => null);
+  videoBoxRef.current = (t) => videoBoxAt(itemsTheme, templateItems, t);
+  const clipRef = useRef("");
   /**
    * Times where something outside the preview changes during playback: the
    * caption list's current line, sound effects, the sticker and scene panels.
@@ -901,6 +912,8 @@ function Studio() {
           try {
             ctx.drawImage(v, (hold.width - dw) / 2, (hold.height - dh) / 2, dw, dh);
             hold.style.transform = v.style.transform;
+            hold.style.transformOrigin = v.style.transformOrigin;
+            hold.style.clipPath = v.style.clipPath;
             hold.style.visibility = "visible";
           } catch {
             /* not drawable yet: just jump */
@@ -949,12 +962,22 @@ function Studio() {
         // Scene motion on the preview, same formula as the export. Set on the
         // element directly so it does not need a React render.
         const motion = motionAt(now, scenesRef.current, sceneElementsRef.current);
-        const transform = `scale(${motion.scale}) translate(${motion.translateX * 100}%, ${motion.translateY * 100}%)`;
+        // a template that puts the video in a box (same placement as the export)
+        const boxed = videoBoxCss(videoBoxRef.current(now), v.clientWidth, v.clientHeight);
+        const transform = boxed
+          ? boxed.transform
+          : `scale(${motion.scale}) translate(${motion.translateX * 100}%, ${motion.translateY * 100}%)`;
         // Compare with what we last wrote: the browser normalises the style
         // string, and re-setting it every frame recomposited the video.
         if (transformRef.current !== transform) {
           transformRef.current = transform;
           v.style.transform = transform;
+          v.style.transformOrigin = boxed ? boxed.transformOrigin : "";
+        }
+        const clip = boxed?.clipPath ?? "";
+        if (clipRef.current !== clip) {
+          clipRef.current = clip;
+          v.style.clipPath = clip;
         }
         const coarse = coarseTimeRef.current;
         if (
@@ -3109,7 +3132,16 @@ function Studio() {
     }));
     toast.success(`ใช้สไตล์ ${preset.name}`);
     const picked = templateOf(preset);
-    if (picked && templateById(picked.template)?.cards && !templateItems.length) {
+    // a new template keeps only the pieces it has (a Tier List item means
+    // nothing in Editorial Blue); ⌘Z brings the rest back
+    const kept =
+      picked && templateById(picked.template)?.cards
+        ? templateItems.filter((item) =>
+            (TEMPLATE_KINDS[picked.template] ?? []).includes(item.kind),
+          )
+        : templateItems;
+    if (kept.length !== templateItems.length) setTemplateItems(kept);
+    if (picked && templateById(picked.template)?.cards && !kept.length) {
       // a start: the opening title (Reply Comment: the comment) and the
       // end card; big-word cards are added by the person
       const end = Math.max(0, (duration || 10) - 2.5);
@@ -3154,7 +3186,8 @@ function Studio() {
             templateId === "top5" ||
             templateId === "sell" ||
             templateId === "glow" ||
-            templateId === "diary"
+            templateId === "diary" ||
+            templateId === "tierlist"
               ? templateId
               : "podcast",
           duration: Math.max(1, duration),
@@ -3175,11 +3208,13 @@ function Studio() {
         ...suggested,
       ]);
       toast.success(
-        templateId === "diary"
-          ? `AI ใส่ชิ้นไดอารี่ ${suggested.filter((i) => ["chapter", "head", "bubble", "tag"].includes(i.kind)).length} ชิ้น แก้ไขต่อได้เลย`
-          : templateId === "glow"
-            ? `AI ใส่ป้ายคำ ${suggested.filter((i) => i.kind === "mix").length} ป้าย แก้ไขต่อได้เลย`
-            : `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
+        templateId === "tierlist"
+          ? `AI จัดอันดับให้ ${suggested.filter((i) => i.kind === "tier").length} ไอเทม แก้ไขต่อได้เลย`
+          : templateId === "diary"
+            ? `AI ใส่ชิ้นไดอารี่ ${suggested.filter((i) => ["chapter", "head", "bubble", "tag"].includes(i.kind)).length} ชิ้น แก้ไขต่อได้เลย`
+            : templateId === "glow"
+              ? `AI ใส่ป้ายคำ ${suggested.filter((i) => i.kind === "mix").length} ป้าย แก้ไขต่อได้เลย`
+              : `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "AI คิดการ์ดไม่สำเร็จ");

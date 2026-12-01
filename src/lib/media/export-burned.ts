@@ -1,6 +1,7 @@
 import { releaseCanvas } from "./release-canvas";
 import {
   loadTemplateFont,
+  loadTemplateImages,
   type StackOptions,
   type TemplateItem,
   type TemplateTheme,
@@ -238,8 +239,9 @@ export async function exportBurnedVideo(
       await stickerLayer.prepare(options.stickers);
     }
 
-    if ((options.templateItems?.length || options.stackCaption) && options.templateTheme) {
+    if (options.templateTheme) {
       await loadTemplateFont(options.templateTheme);
+      await loadTemplateImages(options.templateItems ?? []);
     }
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
       captions: options.captions,

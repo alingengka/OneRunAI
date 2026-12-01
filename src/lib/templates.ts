@@ -178,6 +178,46 @@ export const templates: Template[] = [
     })),
   },
   {
+    id: "tierlist",
+    name: "Tier List",
+    use: "จัดอันดับ S–D คนพูดด้านบน กระดานจัดอันดับด้านล่าง",
+    cards: true,
+    build: style("tierlist", "Tier List", (look) => ({
+      // captions sit at the bottom of the video, above the board
+      size: 3,
+      posY: 38,
+      animation: "pop",
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
+  {
+    id: "tutorial",
+    name: "Split Tutorial",
+    use: "สอน/ทิปส์ ภาพหน้าจอครึ่งบน คนพูดครึ่งล่าง ✓ / ✕",
+    cards: true,
+    build: style("tutorial", "Split Tutorial", (look) => ({
+      size: 3.3,
+      posY: 77,
+      animation: "pop",
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
+  {
+    id: "editorial",
+    name: "Editorial Blue",
+    use: "วิดีโอในกรอบกล้อง การ์ดตัวหนังสือฟ้า/ขาว ขึ้นทีละคำ",
+    cards: true,
+    build: style("editorial", "Editorial Blue", () => ({
+      // at the bottom of the camera frame
+      size: 2.7,
+      posY: 67,
+      shadow: "medium",
+      animation: "fade",
+    })),
+  },
+  {
     id: "vlog",
     name: "Vlog Minimal",
     use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
@@ -292,6 +332,28 @@ export function templateOf(
 
 /** Colours and font of the cards and labels, from a colour set and template. */
 export function templateTheme(look: TemplateLook, templateId = "podcast"): TemplateTheme {
+  if (templateId === "editorial") {
+    // its own blue unless another colour set is picked
+    const accent = look.id === "butter" ? "#2A8CEB" : look.id === "cream" ? "#1D1B18" : look.accent;
+    return {
+      accent,
+      ink: accent,
+      light: "#F8F8F7",
+      dark: "#0B0B0C",
+      font: PB,
+      variant: "editorial",
+    };
+  }
+  if (templateId === "tierlist" || templateId === "tutorial") {
+    return {
+      accent: look.accent,
+      ink: look.ink,
+      light: "#ECEBE7",
+      dark: "#121212",
+      font: PB,
+      variant: templateId,
+    };
+  }
   if (templateId === "diary") {
     return {
       accent: look.accent,
@@ -342,4 +404,7 @@ export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   sell: ["price", "feature", "cta", "card", "title", "end"],
   glow: ["mix", "card", "title", "end"],
   diary: ["chapter", "head", "bubble", "tag", "title", "end"],
+  tierlist: ["tier", "title", "end"],
+  tutorial: ["screen", "card", "title", "end"],
+  editorial: ["card", "title", "end"],
 };

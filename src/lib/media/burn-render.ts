@@ -15,6 +15,9 @@ import { viralTextWindow } from "../scenes";
 import {
   drawStackCaption,
   drawTemplateItems,
+  drawVideoInBox,
+  hasChrome,
+  videoBoxAt,
   type StackOptions,
   type TemplateItem,
   type TemplateTheme,
@@ -815,7 +818,14 @@ export function createBurnRenderer(
     // Motion (Ken Burns) applies to the image only — captions stay still.
     const mw = motionWindows.length ? findWindow(motionWindows, time, 0.001) : null;
     const motion = mw ? motionTransform(mw.scene, time, mw.intensity, mw.motionKind) : NO_MOTION;
-    if (motion.scale !== 1 || motion.translateX || motion.translateY) {
+    // Tier List / Split Tutorial / Editorial Blue: the video in part of the frame
+    const box =
+      !broll && options.templateTheme
+        ? videoBoxAt(options.templateTheme, options.templateItems ?? [], time)
+        : null;
+    if (box) {
+      drawVideoInBox(ctx, image, width, height, box);
+    } else if (motion.scale !== 1 || motion.translateX || motion.translateY) {
       ctx.save();
       ctx.translate(width / 2 + motion.translateX * width, height / 2 + motion.translateY * height);
       ctx.scale(motion.scale, motion.scale);
@@ -848,8 +858,8 @@ export function createBurnRenderer(
     drawCaption(time);
     drawViralText(time);
     // full-screen cards cover the picture and the captions, as in the preview
-    if (options.templateItems?.length && options.templateTheme) {
-      drawTemplateItems(ctx, width, height, options.templateItems, time, options.templateTheme);
+    if (options.templateTheme && (options.templateItems?.length || hasChrome(options.templateTheme))) {
+      drawTemplateItems(ctx, width, height, options.templateItems ?? [], time, options.templateTheme);
     }
   };
 

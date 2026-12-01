@@ -170,6 +170,33 @@ function sample(templateId: string, lang: Lang): { items: TemplateItem[]; still:
         ],
         still: 1.6,
       };
+    case "tierlist":
+      return {
+        items: [
+          item("tier", 0, 0.1, { text: "🍜", tier: "S" }),
+          item("tier", 0.1, 0.2, { text: t.rank, tier: "A" }),
+          item("tier", 0.2, 0.3, { text: "🍕", tier: "B" }),
+          item("tier", 0.3, 0.4, { text: t.mixBig, tier: "C" }),
+          item("tier", 1.2, 3.6, { text: "🍣", tier: "S" }),
+          item("tier", 3.8, LOOP, { text: t.cta, tier: "D" }),
+        ],
+        still: 2,
+      };
+    case "tutorial":
+      return {
+        items: [
+          item("screen", 0, LOOP, { small: t.title, text: t.cta, mark: "check", foot: "!!" }),
+        ],
+        still: 1.6,
+      };
+    case "editorial":
+      return {
+        items: [
+          item("card", 0, 2.6, { small: "anyone can be", text: t.mixBig, tone: "accent" }),
+          item("card", 4.2, LOOP, { text: t.card, tone: "light" }),
+        ],
+        still: 1.8,
+      };
     default:
       return { items: [], still: 1.4 };
   }
