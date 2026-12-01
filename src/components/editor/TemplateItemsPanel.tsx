@@ -2,7 +2,8 @@
  * Add and edit the cards and labels of a template (Podcast Cards): a big-word
  * card, the opening title, a name label and the end card.
  */
-import { Plus, Trash2, Crosshair } from "lucide-react";
+import { useState } from "react";
+import { Crosshair, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -22,6 +23,8 @@ type Props = {
   now: () => number;
   duration: number;
   onSeek: (time: number) => void;
+  /** asks the AI for a title, cards and an end card; unset when there are no captions yet */
+  onSuggest?: (() => Promise<void>) | undefined;
 };
 
 const TONES: { value: CardTone; label: string }[] = [
@@ -51,7 +54,8 @@ function fresh(kind: TemplateItemKind, now: number, duration: number): TemplateI
   }
 }
 
-export function TemplateItemsPanel({ items, onChange, now, duration, onSeek }: Props) {
+export function TemplateItemsPanel({ items, onChange, now, duration, onSeek, onSuggest }: Props) {
+  const [thinking, setThinking] = useState(false);
   const update = (id: string, patch: Partial<TemplateItem>) =>
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   const sorted = [...items].sort((a, b) => a.start - b.start);
@@ -64,6 +68,24 @@ export function TemplateItemsPanel({ items, onChange, now, duration, onSeek }: P
           การ์ดคำใหญ่จะเพิ่มตรงเวลาที่หยุดคลิปไว้ · ใส่ *คำ* เพื่อให้เป็นสีเน้น
         </p>
       </div>
+      <Button
+        type="button"
+        className="w-full"
+        disabled={!onSuggest || thinking}
+        onClick={() => {
+          if (!onSuggest) return;
+          setThinking(true);
+          void onSuggest().finally(() => setThinking(false));
+        }}
+      >
+        {thinking ? <Loader2 className="animate-spin" /> : <Sparkles />}
+        {thinking ? "AI กำลังคิดการ์ด…" : "ให้ AI ช่วยคิดหัวคลิปและการ์ด"}
+      </Button>
+      {!onSuggest && (
+        <p className="text-xs text-muted-foreground">
+          สร้างซับก่อน แล้ว AI จะเลือกคำสำคัญมาทำการ์ดให้
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {ADD.map((kind) => (
           <Button

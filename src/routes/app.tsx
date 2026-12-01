@@ -211,6 +211,7 @@ import { AccountMenu } from "@/components/account/AccountMenu";
 import { TemplateItemsOverlay } from "@/components/editor/TemplateItemsOverlay";
 import { TemplateItemsPanel } from "@/components/editor/TemplateItemsPanel";
 import { type TemplateItem } from "@/lib/template-items";
+import { suggestTemplateCards } from "@/lib/template-ai.functions";
 import { lookById, templateById, templateOf, templateTheme } from "@/lib/templates";
 import { safeLocalStorage } from "@/lib/safe-storage";
 
@@ -341,6 +342,7 @@ function Studio() {
     [transcribeFn],
   );
   const translate = useServerFn(translateLines);
+  const suggestCardsFn = useServerFn(suggestTemplateCards);
   const videoRef = useRef<HTMLVideoElement>(null);
   /** The tool panel; a new tab starts at its top, not where the last one was scrolled. */
   const panelRef = useRef<HTMLElement>(null);
@@ -3022,6 +3024,37 @@ function Studio() {
     toast.success("ดาวน์โหลด .xml (timeline) แล้ว");
   };
 
+  /** AI title, big-word cards and end card from the captions; name labels stay. */
+  const suggestCards = async () => {
+    try {
+      const lang = languages[0] ?? "lo";
+      const suggested = await suggestCardsFn({
+        data: {
+          language: lang === "th" || lang === "en" ? lang : "lo",
+          duration: Math.max(1, duration),
+          lines: groups.slice(0, 600).map((group) => ({
+            start: group.start,
+            end: group.end,
+            text: joinCaptionWords(group.words).replace(/\n/g, " ").slice(0, 400),
+          })),
+        },
+      });
+      if (!suggested.length) {
+        toast.error("AI ยังคิดการ์ดไม่ได้ ลองใหม่อีกครั้ง");
+        return;
+      }
+      setTemplateItems((current) => [
+        ...current.filter((item) => item.kind === "name"),
+        ...suggested,
+      ]);
+      toast.success(
+        `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "AI คิดการ์ดไม่สำเร็จ");
+    }
+  };
+
   const seekTo = (t: number) => {
     if (!videoRef.current) return;
     seeker.seek(t);
@@ -3953,6 +3986,7 @@ function Studio() {
                 now={() => clock.get()}
                 duration={duration}
                 onSeek={seekTo}
+                onSuggest={groups.length ? suggestCards : undefined}
               />
             </div>
           )}
