@@ -3,71 +3,69 @@
  * connector, with a button to disconnect. Shows nothing when there are none.
  */
 import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { disconnectConnectedApp, listConnectedApps } from "@/lib/api/oauth.functions";
 
-type Grant = { clientId: string; name: string; grantedAt: string };
+type App = { clientId: string; name: string; grantedAt: string; lastUsedAt: string | null };
+
+const when = (value: string) => new Date(value).toLocaleString("th-TH");
 
 export function ConnectedApps() {
-  const [grants, setGrants] = useState<Grant[]>([]);
+  const list = useServerFn(listConnectedApps);
+  const disconnect = useServerFn(disconnectConnectedApp);
+  const [apps, setApps] = useState<App[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    void supabase.auth.oauth
-      .listGrants()
-      .then(({ data }) => {
-        if (!alive || !data) return;
-        setGrants(
-          data.map((grant) => ({
-            clientId: grant.client.id,
-            name: grant.client.name || "แอปที่ไม่ระบุชื่อ",
-            grantedAt: grant.granted_at,
-          })),
-        );
+    list()
+      .then((result) => {
+        if (alive) setApps(result);
       })
-      // the OAuth server is off, or an older session: nothing to show
+      // not set up yet, or signed out: nothing to show
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, []);
+  }, [list]);
 
-  if (!grants.length) return null;
+  if (!apps.length) return null;
 
-  const revoke = async (grant: Grant) => {
-    setBusy(grant.clientId);
-    const { error } = await supabase.auth.oauth.revokeGrant({ clientId: grant.clientId });
-    setBusy(null);
-    if (error) {
+  const revoke = async (app: App) => {
+    setBusy(app.clientId);
+    try {
+      await disconnect({ data: { clientId: app.clientId } });
+      setApps((all) => all.filter((a) => a.clientId !== app.clientId));
+      toast.success(`ยกเลิกการเชื่อมต่อ ${app.name} แล้ว`);
+    } catch {
       toast.error("ยกเลิกการเชื่อมต่อไม่สำเร็จ กรุณาลองใหม่");
-      return;
     }
-    setGrants((all) => all.filter((g) => g.clientId !== grant.clientId));
-    toast.success(`ยกเลิกการเชื่อมต่อ ${grant.name} แล้ว`);
+    setBusy(null);
   };
 
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-bold">แอปที่เชื่อมต่อ</h2>
       <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
-        {grants.map((grant) => (
-          <li key={grant.clientId} className="flex items-center justify-between gap-3 p-4 text-sm">
+        {apps.map((app) => (
+          <li key={app.clientId} className="flex items-center justify-between gap-3 p-4 text-sm">
             <div>
-              <div className="font-medium">{grant.name}</div>
+              <div className="font-medium">{app.name}</div>
               <div className="text-xs text-muted-foreground">
-                อนุญาตเมื่อ {new Date(grant.grantedAt).toLocaleString("th-TH")}
+                อนุญาตเมื่อ {when(app.grantedAt)}
+                {app.lastUsedAt ? ` · ใช้ล่าสุด ${when(app.lastUsedAt)}` : ""}
               </div>
             </div>
             <Button
               variant="outline"
               size="sm"
-              disabled={busy === grant.clientId}
-              onClick={() => void revoke(grant)}
+              disabled={busy === app.clientId}
+              onClick={() => void revoke(app)}
             >
-              {busy === grant.clientId && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {busy === app.clientId && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               ยกเลิกการเชื่อมต่อ
             </Button>
           </li>
