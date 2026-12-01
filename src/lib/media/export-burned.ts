@@ -87,6 +87,8 @@ export async function exportBurnedVideo(
   onProgress?: Progress,
   options: {
     smoothCuts?: boolean;
+    /** stretches with no speech: no caption line there */
+    quiet?: { start: number; end: number }[];
     transitions?: VideoTransitions;
     captions?: boolean;
     signal?: AbortSignal;
@@ -231,6 +233,7 @@ export async function exportBurnedVideo(
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
       captions: options.captions,
       smoothCuts: options.smoothCuts,
+      quiet: options.quiet,
       transitions: options.transitions,
       segments,
       scenes: options.scenes,

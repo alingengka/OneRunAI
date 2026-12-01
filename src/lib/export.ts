@@ -16,12 +16,14 @@ export function mapToTrimmed(t: number, segments: Segment[]): number {
   return acc;
 }
 
-function ts(seconds: number, comma = true): string {
-  const total = Math.max(0, seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = Math.floor(total % 60);
-  const ms = Math.round((total - Math.floor(total)) * 1000);
+export function ts(seconds: number, comma = true): string {
+  // round once, to whole milliseconds: rounding only the fraction turned
+  // 20.9996 s into "00:00:20,1000", which CapCut and players reject
+  const totalMs = Math.round(Math.max(0, seconds) * 1000);
+  const h = Math.floor(totalMs / 3_600_000);
+  const m = Math.floor((totalMs % 3_600_000) / 60_000);
+  const s = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
   const pad = (n: number, len = 2) => String(n).padStart(len, "0");
   return `${pad(h)}:${pad(m)}:${pad(s)}${comma ? "," : "."}${pad(ms, 3)}`;
 }
