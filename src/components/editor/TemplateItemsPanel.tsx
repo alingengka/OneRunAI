@@ -149,6 +149,16 @@ function fresh(
       return { ...base, small: "ເມນູ", text: "ชื่อเมนู" };
     case "tier":
       return { ...base, text: "ชื่อไอเทม", tier: nextTier(items) };
+    case "place":
+      return { ...base, text: "ชื่อสถานที่", small: "" };
+    case "step":
+      return {
+        ...base,
+        num: String(items.filter((i) => i.kind === "step").length + 1).padStart(2, "0"),
+        text: "ทำขั้นนี้ก่อน",
+      };
+    case "review":
+      return { ...base, text: "ชื่อร้าน / เมนู", num: "5", small: "฿99", foot: "" };
     case "screen":
       return { ...base, text: "ทำแบบนี้", mark: "check", foot: "" };
     case "comment":
@@ -357,19 +367,26 @@ export function TemplateItemsPanel({
             item.kind === "mix" ||
             item.kind === "chapter" ||
             item.kind === "tag" ||
+            item.kind === "place" ||
+            item.kind === "step" ||
+            item.kind === "review" ||
             (item.kind === "screen" && !item.image)) && (
             <Input
               value={item.small ?? ""}
               placeholder={
                 item.kind === "price"
                   ? "ราคาเดิม (ขีดฆ่า, ไม่ใส่ก็ได้)"
-                  : item.kind === "screen"
-                    ? "ข้อความใหญ่แทนภาพ (ถ้ายังไม่มีรูป)"
-                    : item.kind === "tag"
-                      ? "คำบนป้าย เช่น ເມນູ"
-                      : item.kind === "chapter"
-                        ? "ป้ายเล็กด้านบน เช่น chapter 1 (ไม่ใส่ก็ได้)"
-                        : "บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
+                  : item.kind === "review"
+                    ? "ราคา เช่น ฿99 (ไม่ใส่ก็ได้)"
+                    : item.kind === "place" || item.kind === "step"
+                      ? "บรรทัดเล็กใต้ชื่อ (ไม่ใส่ก็ได้)"
+                      : item.kind === "screen"
+                        ? "ข้อความใหญ่แทนภาพ (ถ้ายังไม่มีรูป)"
+                        : item.kind === "tag"
+                          ? "คำบนป้าย เช่น ເມນູ"
+                          : item.kind === "chapter"
+                            ? "ป้ายเล็กด้านบน เช่น chapter 1 (ไม่ใส่ก็ได้)"
+                            : "บรรทัดเล็กด้านบน (ไม่ใส่ก็ได้)"
               }
               onChange={(e) => update(item.id, { small: e.target.value })}
               className="h-8 text-xs"
@@ -397,9 +414,13 @@ export function TemplateItemsPanel({
                         ? "ข้อความบนปุ่ม"
                         : item.kind === "tier"
                           ? "ชื่อไอเทม หรืออีโมจิ"
-                          : item.kind === "screen"
-                            ? "ป้ายใต้ภาพ เช่น ทำแบบนี้"
-                            : "ข้อความหลัก"
+                          : item.kind === "place"
+                            ? "ชื่อสถานที่"
+                            : item.kind === "review"
+                              ? "ชื่อร้าน / เมนู"
+                              : item.kind === "screen"
+                                ? "ป้ายใต้ภาพ เช่น ทำแบบนี้"
+                                : "ข้อความหลัก"
               }
               onChange={(e) => update(item.id, { text: e.target.value })}
               className="h-9 text-sm font-semibold"
@@ -420,7 +441,8 @@ export function TemplateItemsPanel({
             item.kind === "price" ||
             item.kind === "cta" ||
             item.kind === "mix" ||
-            item.kind === "chapter") && (
+            item.kind === "chapter" ||
+            item.kind === "review") && (
             <Input
               value={item.foot ?? ""}
               placeholder="บรรทัดเล็กด้านล่าง (ไม่ใส่ก็ได้)"
@@ -543,6 +565,35 @@ export function TemplateItemsPanel({
                 </button>
               ))}
             </div>
+          )}
+          {item.kind === "review" && (
+            <div className="flex gap-0.5" role="radiogroup" aria-label="จำนวนดาว">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={(Number(item.num) || 5) === n}
+                  aria-label={`${n} ดาว`}
+                  onClick={() => update(item.id, { num: String(n) })}
+                  className={cn(
+                    "text-xl leading-none",
+                    n <= (Number(item.num) || 5) ? "text-amber-400" : "text-muted-foreground/40",
+                  )}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+          )}
+          {item.kind === "step" && (
+            <Input
+              value={item.num ?? ""}
+              placeholder="เลขขั้น"
+              aria-label="เลขขั้น"
+              onChange={(e) => update(item.id, { num: e.target.value.slice(0, 3) })}
+              className="h-8 w-20 text-center text-sm font-bold"
+            />
           )}
           {item.kind === "tier" && (
             <div className="flex gap-1" role="radiogroup" aria-label="แถวอันดับ">

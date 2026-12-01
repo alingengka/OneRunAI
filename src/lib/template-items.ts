@@ -25,7 +25,10 @@ export type TemplateItemKind =
   | "bubble"
   | "tag"
   | "tier"
-  | "screen";
+  | "screen"
+  | "place"
+  | "step"
+  | "review";
 export type ItemColors = {
   /** main text */
   text?: string | undefined;
@@ -85,7 +88,20 @@ export type TemplateTheme = {
    * explain: cards build word by word with a highlighter bar under accent
    * words (Explainer); podcast (default): the big words pop in boxed.
    */
-  variant?: "podcast" | "explain" | "diary" | "tierlist" | "tutorial" | "editorial" | undefined;
+  variant?:
+    | "podcast"
+    | "explain"
+    | "diary"
+    | "tierlist"
+    | "tutorial"
+    | "editorial"
+    | "vlog"
+    | "travel"
+    | "kinetic"
+    | "story"
+    | "steps"
+    | "review"
+    | undefined;
 };
 
 export const ITEM_LABELS: Record<TemplateItemKind, string> = {
@@ -107,6 +123,9 @@ export const ITEM_LABELS: Record<TemplateItemKind, string> = {
   tag: "ป้ายเมนู",
   tier: "ไอเทมจัดอันดับ",
   screen: "ภาพหน้าจอ",
+  place: "ป้ายสถานที่",
+  step: "ขั้นตอน",
+  review: "ป้ายรีวิว",
 };
 
 /** How long a new item lasts, in seconds. */
@@ -129,6 +148,9 @@ export const ITEM_DURATION: Record<TemplateItemKind, number> = {
   tag: 3,
   tier: 2.4,
   screen: 4,
+  place: 3,
+  step: 4,
+  review: 4,
 };
 
 export const newItemId = () => `ti-${Math.random().toString(36).slice(2, 9)}`;
@@ -150,6 +172,9 @@ export function itemsAt(items: TemplateItem[], time: number): TemplateItem[] {
     tag: 9,
     tier: 9,
     screen: 1,
+    place: 9,
+    step: 9,
+    review: 9,
     bubble: 9,
     chapter: 9,
     title: 10,
@@ -1824,7 +1849,7 @@ export type Box = { x: number; y: number; w: number; h: number };
 /** Can be dragged and resized: everything but the full-screen cards. */
 export function isMovable(item: TemplateItem, theme: TemplateTheme): boolean {
   if (item.kind === "card" || item.kind === "tier" || item.kind === "screen") return false;
-  if (item.kind === "end") return theme.variant === "diary";
+  if (item.kind === "end") return theme.variant === "diary" || TEXT_LOOKS.has(theme.variant ?? "");
   // Editorial Blue: the title is a full-screen card too
   if (item.kind === "title") return theme.variant !== "editorial";
   return true;
@@ -2538,6 +2563,517 @@ function drawEditorialCard(
   ctx.restore();
 }
 
+/* ------------------- Vlog, Travel, Kinetic, Story, Steps, Review ------------------- */
+
+/** Templates whose title and end are text on the video, not a card. */
+const TEXT_LOOKS = new Set(["vlog", "travel", "kinetic", "story", "steps", "review"]);
+const BOXED = (theme: TemplateTheme) => theme.variant === "kinetic" || theme.variant === "story";
+
+/** Text with Edit Center's soft three-step shadow (.sh). */
+function shadowText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  u: number,
+  maxWidth?: number,
+) {
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 18 * u;
+  ctx.shadowOffsetY = 4 * u;
+  ctx.fillText(text, x, y, maxWidth);
+  ctx.shadowColor = "rgba(0,0,0,0.6)";
+  ctx.shadowBlur = 4 * u;
+  ctx.shadowOffsetY = 2 * u;
+  ctx.fillText(text, x, y, maxWidth);
+  ctx.restore();
+}
+
+/** A line with *accent* words, centred (or from x when left), with the soft shadow. */
+function accentLine(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  weight: number,
+  color: string,
+  accent: string,
+  font: string,
+  u: number,
+  maxWidth: number,
+  align: "center" | "left" = "center",
+) {
+  let s = size;
+  const plain = text.replace(/\*/g, "");
+  for (let i = 0; i < 16; i++) {
+    ctx.font = `${weight} ${s}px ${font}`;
+    if (ctx.measureText(plain).width <= maxWidth) break;
+    s *= 0.92;
+  }
+  const runs = parseAccent(text);
+  const widths = runs.map((r) => ctx.measureText(r.text).width);
+  let cx = align === "center" ? x - widths.reduce((a, b) => a + b, 0) / 2 : x;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  runs.forEach((run, i) => {
+    ctx.fillStyle = run.accent ? accent : color;
+    shadowText(ctx, run.text, cx, y, u);
+    cx += widths[i]!;
+  });
+  return s;
+}
+
+/** Fade-in, slide-in and pop helpers for the text templates. */
+function enter(
+  ctx: CanvasRenderingContext2D,
+  item: TemplateItem,
+  time: number,
+  kind: "fade" | "slide" | "pop",
+  cx: number,
+  cy: number,
+  w: number,
+) {
+  const local = time - item.start;
+  const t = easeOut(local / 0.4);
+  ctx.globalAlpha *= Math.min(clamp01(local / 0.25), clamp01((item.end - time) / 0.25));
+  if (kind === "slide") ctx.translate(-(1 - t) * w * 0.08, 0);
+  if (kind === "pop" || kind === "fade") {
+    const s = kind === "pop" ? 0.85 + 0.15 * t : 0.97 + 0.03 * t;
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    ctx.translate(-cx, -cy);
+  }
+}
+
+/**
+ * Title and end of the text templates: Travel = a pill + big white line;
+ * Kinetic / Story = a white hook box; Vlog / Steps / Review = small white
+ * lines around a big accent line.
+ */
+function drawTextTitle(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const cx = w / 2;
+  const end = item.kind === "end";
+  const maxW = 940 * u;
+  ctx.save();
+  if (BOXED(theme)) {
+    const top = (end ? 330 : 240) * u;
+    const size = (end ? 72 : theme.variant === "story" ? 70 : 84) * u;
+    enter(ctx, item, time, "pop", cx, top + size, w);
+    let y = top;
+    if (item.small) {
+      ctx.fillStyle = T("#FFFFFF");
+      accentLine(
+        ctx,
+        item.small,
+        cx,
+        y + 26 * u,
+        44 * u,
+        700,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        maxW,
+      );
+      y += 68 * u;
+    }
+    // the white hook box with a highlighted word
+    ctx.font = `700 ${size}px ${theme.font}`;
+    const plain = item.text.replace(/\*/g, "");
+    let s = size;
+    while (ctx.measureText(plain).width > 900 * u - 68 * u && s > size * 0.5) {
+      s *= 0.92;
+      ctx.font = `700 ${s}px ${theme.font}`;
+    }
+    const tw = ctx.measureText(plain).width;
+    const bw = tw + 68 * u;
+    const bh = s * 1.2 + 36 * u;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.25)";
+    ctx.shadowBlur = 30 * u;
+    ctx.shadowOffsetY = 10 * u;
+    ctx.fillStyle = F("#FFFFFF");
+    ctx.beginPath();
+    ctx.roundRect(cx - bw / 2, y, bw, bh, 22 * u);
+    ctx.fill();
+    ctx.restore();
+    drawLines(ctx, theme.font, item.text, cx, y + 18 * u, {
+      size: s,
+      weight: 700,
+      color: T(theme.ink),
+      accent: { box: theme.accent, text: theme.ink },
+      maxWidth: 900 * u,
+    });
+    y += bh + 16 * u;
+    if (item.foot)
+      accentLine(
+        ctx,
+        item.foot,
+        cx,
+        y + 26 * u,
+        44 * u,
+        700,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        maxW,
+      );
+  } else if (theme.variant === "travel") {
+    const top = (end ? 320 : 250) * u;
+    enter(ctx, item, time, "fade", cx, top + 100 * u, w);
+    let y = top;
+    const pill = end ? item.foot || "Next stop" : item.small;
+    if (pill) {
+      ctx.font = `700 ${40 * u}px ${theme.font}`;
+      const pw = ctx.measureText(pill.replace(/\*/g, "")).width + 52 * u;
+      ctx.fillStyle = theme.accent;
+      ctx.beginPath();
+      ctx.roundRect(cx - pw / 2, y, pw, 58 * u, 29 * u);
+      ctx.fill();
+      ctx.fillStyle = "#2A2418";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pill.replace(/\*/g, ""), cx, y + 30 * u);
+      y += 80 * u;
+    }
+    accentLine(
+      ctx,
+      item.text,
+      cx,
+      y + 60 * u,
+      120 * u,
+      700,
+      T("#FFFFFF"),
+      theme.accent,
+      theme.font,
+      u,
+      maxW,
+    );
+    y += 130 * u;
+    if (item.foot && !end)
+      accentLine(
+        ctx,
+        item.foot,
+        cx,
+        y + 28 * u,
+        48 * u,
+        400,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        maxW,
+      );
+  } else {
+    const top = (end ? 330 : 300) * u;
+    enter(ctx, item, time, "fade", cx, top + 100 * u, w);
+    let y = top;
+    if (item.small && !end) {
+      accentLine(
+        ctx,
+        item.small,
+        cx,
+        y + 32 * u,
+        54 * u,
+        400,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        maxW,
+      );
+      y += 68 * u;
+    }
+    const big = (end ? 104 : 120) * u;
+    accentLine(
+      ctx,
+      item.text.replace(/\*/g, ""),
+      cx,
+      y + big * 0.55,
+      big,
+      700,
+      item.colors?.accent || theme.accent,
+      theme.accent,
+      theme.font,
+      u,
+      maxW,
+    );
+    y += big * 1.1;
+    if (item.foot)
+      accentLine(
+        ctx,
+        item.foot,
+        cx,
+        y + 30 * u,
+        50 * u,
+        400,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        maxW,
+      );
+  }
+  ctx.restore();
+}
+
+/** Place label: Travel = accent line + name on the left; Kinetic / Story = "📍 name" box; others = centred accent name. */
+function drawPlace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const cx = w / 2;
+  const name = item.text.replace(/\*/g, "");
+  ctx.save();
+  if (theme.variant === "travel") {
+    const x = w / 2 - 470 * u;
+    const top = 300 * u;
+    enter(ctx, item, time, "slide", cx, top, w);
+    ctx.fillStyle = theme.accent;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.25)";
+    ctx.shadowBlur = 8 * u;
+    ctx.beginPath();
+    ctx.roundRect(x, top, 90 * u, 7 * u, 4 * u);
+    ctx.fill();
+    ctx.restore();
+    accentLine(
+      ctx,
+      item.text,
+      x,
+      top + 23 * u + 36 * u,
+      66 * u,
+      700,
+      T("#FFFFFF"),
+      theme.accent,
+      theme.font,
+      u,
+      940 * u,
+      "left",
+    );
+    if (item.small)
+      accentLine(
+        ctx,
+        item.small,
+        x,
+        top + 23 * u + 72 * u + 30 * u,
+        44 * u,
+        400,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        940 * u,
+        "left",
+      );
+  } else if (BOXED(theme)) {
+    const top = 330 * u;
+    enter(ctx, item, time, "pop", cx, top + 40 * u, w);
+    const label = `📍 ${name}`;
+    ctx.font = `700 ${52 * u}px ${theme.font}`;
+    const bw = Math.min(ctx.measureText(label).width, 900 * u) + 68 * u;
+    const bh = 52 * u * 1.2 + 36 * u;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.25)";
+    ctx.shadowBlur = 30 * u;
+    ctx.shadowOffsetY = 10 * u;
+    ctx.fillStyle = F("#FFFFFF");
+    ctx.beginPath();
+    ctx.roundRect(cx - bw / 2, top, bw, bh, 22 * u);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = T(theme.ink);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, cx, top + bh / 2, 900 * u);
+    if (item.small)
+      accentLine(
+        ctx,
+        item.small,
+        cx,
+        top + bh + 36 * u,
+        42 * u,
+        700,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        940 * u,
+      );
+  } else {
+    const top = 470 * u;
+    enter(ctx, item, time, "fade", cx, top + 30 * u, w);
+    ctx.fillStyle = theme.accent;
+    accentLine(
+      ctx,
+      `📍 ${name}`,
+      cx,
+      top + 36 * u,
+      (item.small ? 60 : 52) * u,
+      700,
+      item.colors?.accent || theme.accent,
+      theme.accent,
+      theme.font,
+      u,
+      940 * u,
+    );
+    if (item.small)
+      accentLine(
+        ctx,
+        item.small,
+        cx,
+        top + 36 * u + 66 * u,
+        42 * u,
+        400,
+        T("#FFFFFF"),
+        theme.accent,
+        theme.font,
+        u,
+        940 * u,
+      );
+  }
+  ctx.restore();
+}
+
+/** Steps: a big accent number with the step under it, sliding in on the left. */
+function drawStep(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const x = w / 2 - 470 * u;
+  const top = 230 * u;
+  ctx.save();
+  enter(ctx, item, time, "slide", w / 2, top, w);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.font = `800 ${150 * u}px 'Inter', ${theme.font}`;
+  ctx.fillStyle = item.colors?.accent || theme.accent;
+  shadowText(ctx, (item.num || "01").padStart(2, "0"), x, top, u);
+  accentLine(
+    ctx,
+    item.text,
+    x,
+    top + 150 * u * 0.95 + 46 * u,
+    62 * u,
+    700,
+    T("#FFFFFF"),
+    theme.accent,
+    theme.font,
+    u,
+    940 * u,
+    "left",
+  );
+  if (item.small)
+    accentLine(
+      ctx,
+      item.small,
+      x,
+      top + 150 * u * 0.95 + 46 * u + 74 * u,
+      44 * u,
+      400,
+      T("#FFFFFF"),
+      theme.accent,
+      theme.font,
+      u,
+      940 * u,
+      "left",
+    );
+  ctx.restore();
+}
+
+/** Review: the place or dish name, stars, a white price pill and a short line. */
+function drawReview(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const cx = w / 2;
+  const top = 230 * u;
+  const accent = item.colors?.accent || theme.accent;
+  ctx.save();
+  enter(ctx, item, time, "pop", cx, top + 120 * u, w);
+  let y = top;
+  accentLine(
+    ctx,
+    item.text.replace(/\*/g, ""),
+    cx,
+    y + 40 * u,
+    72 * u,
+    700,
+    accent,
+    accent,
+    theme.font,
+    u,
+    940 * u,
+  );
+  y += 86 * u;
+  // stars: filled in the accent, the rest faint white; they light up one by one
+  const stars = Math.max(0, Math.min(5, Number(item.num) || 5));
+  const local = time - item.start;
+  ctx.font = `700 ${54 * u}px system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const gap = 62 * u;
+  for (let i = 0; i < 5; i++) {
+    const on = i < stars && local > 0.25 + i * 0.12;
+    ctx.fillStyle = on ? accent : "rgba(255,255,255,0.35)";
+    shadowText(ctx, "★", cx + (i - 2) * gap, y + 34 * u, u);
+  }
+  y += 80 * u;
+  if (item.small) {
+    ctx.font = `700 ${44 * u}px ${theme.font}`;
+    const label = item.small.replace(/\*/g, "");
+    const pw = ctx.measureText(label).width + 48 * u;
+    ctx.fillStyle = F("#FFFFFF");
+    ctx.beginPath();
+    ctx.roundRect(cx - pw / 2, y + 14 * u, pw, 62 * u, 31 * u);
+    ctx.fill();
+    ctx.fillStyle = T(theme.ink);
+    ctx.fillText(label, cx, y + 14 * u + 33 * u);
+    y += 90 * u;
+  }
+  if (item.foot)
+    accentLine(
+      ctx,
+      item.foot,
+      cx,
+      y + 30 * u,
+      44 * u,
+      400,
+      "#FFFFFF",
+      accent,
+      theme.font,
+      u,
+      940 * u,
+    );
+  ctx.restore();
+}
+
 /** Draws every item on screen at `time` onto a w×h canvas. */
 export function drawTemplateItems(
   ctx: CanvasRenderingContext2D,
@@ -2574,8 +3110,13 @@ function drawItemShape(
   else if (diary && item.kind === "title") {
     if (item.deco === "bow") drawDiaryTitle(ctx, w, h, item, theme, time);
     else drawDiarySun(ctx, w, h, item, theme, time);
-  } else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
+  } else if (TEXT_LOOKS.has(theme.variant ?? "") && (item.kind === "title" || item.kind === "end"))
+    drawTextTitle(ctx, w, h, item, theme, time);
+  else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
   else if (item.kind === "title") drawTitle(ctx, w, h, item, theme, time);
+  else if (item.kind === "place") drawPlace(ctx, w, h, item, theme, time);
+  else if (item.kind === "step") drawStep(ctx, w, h, item, theme, time);
+  else if (item.kind === "review") drawReview(ctx, w, h, item, theme, time);
   else if (item.kind === "chapter") drawChapter(ctx, w, h, item, theme, time);
   else if (item.kind === "head") drawHead(ctx, w, h, item, theme, time);
   else if (item.kind === "bubble") drawBubble(ctx, w, h, item, theme, time);

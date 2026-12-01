@@ -221,12 +221,14 @@ export const templates: Template[] = [
     id: "vlog",
     name: "Vlog Minimal",
     use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
+    cards: true,
     build: style("vlog", "Vlog Minimal", () => ({ posY: 73, animation: "fade" })),
   },
   {
     id: "travel",
     name: "Travel Diary",
     use: "เที่ยว / ซีรีส์ EP",
+    cards: true,
     build: style("travel", "Travel Diary", (look) => ({
       posY: 77,
       animation: "pop",
@@ -239,6 +241,7 @@ export const templates: Template[] = [
     id: "kinetic",
     name: "Talk Kinetic",
     use: "พูดหน้ากล้อง / คลิปสอน",
+    cards: true,
     build: style("kinetic", "Talk Kinetic", (look) => ({
       size: 4,
       posY: 66,
@@ -253,6 +256,7 @@ export const templates: Template[] = [
     id: "story",
     name: "Story Box",
     use: "เล่าเรื่อง / ชิลๆ คุยกัน",
+    cards: true,
     build: style("story", "Story Box", (look) => ({
       posY: 70,
       color: look.ink,
@@ -271,6 +275,7 @@ export const templates: Template[] = [
     id: "steps",
     name: "Steps",
     use: "How-to / ทำทีละขั้น",
+    cards: true,
     build: style("steps", "Steps", (look) => ({
       size: 3.3,
       posY: 77,
@@ -284,6 +289,7 @@ export const templates: Template[] = [
     id: "review",
     name: "Food Review",
     use: "รีวิวร้าน / ของกิน",
+    cards: true,
     build: style("review", "Food Review", (look) => ({
       posY: 74,
       highlight: "box",
@@ -342,6 +348,23 @@ export function templateTheme(look: TemplateLook, templateId = "podcast"): Templ
       dark: "#0B0B0C",
       font: PB,
       variant: "editorial",
+    };
+  }
+  if (
+    templateId === "vlog" ||
+    templateId === "travel" ||
+    templateId === "kinetic" ||
+    templateId === "story" ||
+    templateId === "steps" ||
+    templateId === "review"
+  ) {
+    return {
+      accent: look.accent,
+      ink: look.ink,
+      light: "#ECEBE7",
+      dark: "#121212",
+      font: PB,
+      variant: templateId,
     };
   }
   if (templateId === "tierlist" || templateId === "tutorial") {
@@ -407,4 +430,10 @@ export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   tierlist: ["tier", "title", "end"],
   tutorial: ["screen", "card", "title", "end"],
   editorial: ["card", "title", "end"],
+  vlog: ["title", "place", "end"],
+  travel: ["place", "title", "end"],
+  kinetic: ["title", "place", "end"],
+  story: ["title", "place", "end"],
+  steps: ["step", "title", "end"],
+  review: ["review", "place", "title", "end"],
 };

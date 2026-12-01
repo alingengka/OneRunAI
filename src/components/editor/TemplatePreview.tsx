@@ -197,6 +197,51 @@ function sample(templateId: string, lang: Lang): { items: TemplateItem[]; still:
         ],
         still: 1.8,
       };
+    case "vlog":
+      return {
+        items: [
+          item("title", 0, 2.6, { small: "DAY 12", text: t.title }),
+          item("place", 3, LOOP, { text: "Vientiane" }),
+        ],
+        still: 1.6,
+      };
+    case "travel":
+      return {
+        items: [
+          item("place", 0, 2.8, { text: "Luang Prabang", small: "EP.3" }),
+          item("title", 3, LOOP, { small: "EP.3", text: "Vang *Vieng*" }),
+        ],
+        still: 1.6,
+      };
+    case "kinetic":
+      return {
+        items: [
+          item("title", 0, 3, { text: t.title }),
+          item("place", 3.2, LOOP, { text: "OneRun" }),
+        ],
+        still: 1.6,
+      };
+    case "story":
+      return {
+        items: [
+          item("title", 0, 3, { text: t.comment }),
+          item("place", 3.2, LOOP, { text: "Bangkok" }),
+        ],
+        still: 1.6,
+      };
+    case "steps":
+      return {
+        items: [
+          item("step", 0, 2.8, { num: "01", text: t.bullets.split("\n")[0]! }),
+          item("step", 3, LOOP, { num: "02", text: t.bullets.split("\n")[1]! }),
+        ],
+        still: 1.6,
+      };
+    case "review":
+      return {
+        items: [item("review", 0, LOOP, { text: t.rank, num: "4", small: t.price })],
+        still: 1.8,
+      };
     default:
       return { items: [], still: 1.4 };
   }

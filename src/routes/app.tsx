@@ -3204,7 +3204,7 @@ function Studio() {
   const suggestCards = async () => {
     try {
       const lang = languages[0] ?? "lo";
-      const suggested = await suggestCardsFn({
+      const answer = await suggestCardsFn({
         data: {
           language: lang === "th" || lang === "en" ? lang : "lo",
           template:
@@ -3225,6 +3225,9 @@ function Studio() {
           })),
         },
       });
+      // only the pieces this template has (Travel has no full-screen cards…)
+      const kinds = TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!;
+      const suggested = answer.filter((item) => kinds.includes(item.kind));
       if (!suggested.length) {
         toast.error("AI ยังคิดการ์ดไม่ได้ ลองใหม่อีกครั้ง");
         return;
