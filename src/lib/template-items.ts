@@ -532,3 +532,142 @@ export async function loadTemplateFont(theme: TemplateTheme): Promise<void> {
     document.fonts.load(`italic 700 40px ${theme.font}`, "ກຂ abc"),
   ]).catch(() => undefined);
 }
+
+/* ------------------------------ Podcast Stack ------------------------------ */
+
+export type StackWord = { text: string; start: number; end: number; color?: string | undefined };
+export type StackLine = { start: number; end: number; words: StackWord[] };
+export type StackOptions = {
+  /** vertical centre of the block, % of the height */
+  posY: number;
+  /** small-word size, % of the height (big words are 2.27×) */
+  size: number;
+  color: string;
+};
+
+/** Edit Center caps a Podcast Stack caption at five words. */
+const STACK_MAX = 5;
+const letters = (word: string) => [...word].filter((c) => /\p{L}|\p{N}/u.test(c)).length;
+
+/**
+ * Which words are big: short words on every other beat, and coloured
+ * (keyword) words; never two plain big words side by side; at least one.
+ */
+export function stackBig(words: StackWord[]): boolean[] {
+  const big = words.map((w, i) => !!w.color || (i % 2 === 0 && letters(w.text) <= 4));
+  for (let i = 1; i < big.length; i++) {
+    if (big[i] && big[i - 1] && !words[i]!.color) big[i] = false;
+  }
+  if (words.length && !big.some(Boolean)) {
+    let k = 0;
+    words.forEach((w, i) => {
+      if (letters(w.text) < letters(words[k]!.text)) k = i;
+    });
+    big[k] = true;
+  }
+  return big;
+}
+
+/** The five-word piece of a caption line being said at `time`. */
+export function stackPiece(line: StackLine, time: number): StackWord[] {
+  const words = line.words.filter((w) => w.text.trim() && w.text !== " ");
+  if (words.length <= STACK_MAX) return words;
+  let said = 0;
+  words.forEach((w, i) => {
+    if (time >= w.start) said = i;
+  });
+  const from = Math.floor(said / STACK_MAX) * STACK_MAX;
+  return words.slice(from, from + STACK_MAX);
+}
+
+/**
+ * Podcast Stack captions: words come in one by one with the voice, short
+ * ones big and longer ones small, in a loose left-aligned block. Words not
+ * said yet keep their place, so nothing jumps as the line fills in.
+ */
+export function drawStackCaption(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  line: StackLine,
+  time: number,
+  font: string,
+  opts: StackOptions,
+) {
+  const words = stackPiece(line, time);
+  if (!words.length) return;
+  const big = stackBig(words);
+  const small = (h * opts.size) / 100;
+  const maxWidth = w * 0.61;
+  const sizes = big.map((b) => (b ? small * 2.27 : small));
+  const widths = words.map((word, i) => {
+    setFont(ctx, font, sizes[i]!, 700);
+    return ctx.measureText(word.text).width;
+  });
+  const gap = small * 0.18;
+  // wrap into rows
+  const rows: number[][] = [[]];
+  let rowW = 0;
+  words.forEach((_, i) => {
+    const add = widths[i]! + (rows[rows.length - 1]!.length ? gap : 0);
+    if (rowW + add > maxWidth && rows[rows.length - 1]!.length) {
+      rows.push([i]);
+      rowW = widths[i]!;
+    } else {
+      rows[rows.length - 1]!.push(i);
+      rowW += add;
+    }
+  });
+  const rowHeights = rows.map((row) => Math.max(...row.map((i) => sizes[i]!)) * 0.98);
+  const rowWidths = rows.map((row) =>
+    row.reduce((sum, i, k) => sum + widths[i]! + (k ? gap : 0), 0),
+  );
+  const blockW = Math.max(...rowWidths);
+  const blockH = rowHeights.reduce((a, b) => a + b, 0);
+  const left = w / 2 - blockW / 2;
+  let top = (h * opts.posY) / 100 - blockH / 2;
+  let last = -1;
+  words.forEach((word, i) => {
+    if (time >= word.start) last = i;
+  });
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  rows.forEach((row, r) => {
+    let x = left;
+    const baseline = top + rowHeights[r]! * 0.8;
+    row.forEach((i) => {
+      const word = words[i]!;
+      if (i > last) {
+        x += widths[i]! + gap;
+        return;
+      }
+      // the newest word rises in, as Edit Center's aSin
+      const t = i === last ? easeOut((time - word.start) / 0.26) : 1;
+      const size = sizes[i]!;
+      ctx.save();
+      ctx.globalAlpha = t;
+      ctx.translate(x, baseline + (1 - t) * size * 0.12);
+      const scale = 1 + (1 - t) * 0.04;
+      ctx.scale(scale, scale);
+      setFont(ctx, font, size, 700);
+      ctx.shadowColor = "rgba(0,0,0,0.35)";
+      ctx.shadowBlur = h * 0.009;
+      ctx.shadowOffsetY = h * 0.0016;
+      ctx.fillStyle = word.color ?? opts.color;
+      ctx.fillText(word.text, 0, 0);
+      if (big[i]) {
+        // a hairline outline in the fill colour makes the big words heavier
+        ctx.shadowColor = "transparent";
+        ctx.lineWidth = size * 0.018 * 2;
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = word.color ?? opts.color;
+        ctx.strokeText(word.text, 0, 0);
+      }
+      ctx.restore();
+      x += widths[i]! + gap;
+    });
+    top += rowHeights[r]!;
+  });
+  ctx.restore();
+}

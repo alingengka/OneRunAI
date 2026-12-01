@@ -65,6 +65,8 @@ export type Template = {
   build: (look: TemplateLook) => CaptionStyle;
   /** has cards and labels (src/lib/template-items.ts), not only a caption look */
   cards?: boolean;
+  /** captions drawn word by word in a big/small stack (drawStackCaption) */
+  stack?: boolean;
 };
 
 const style =
@@ -89,6 +91,21 @@ export const templates: Template[] = [
       animation: "pop",
       highlight: "color",
       highlightColor: look.accent,
+    })),
+  },
+  {
+    id: "stack",
+    name: "Podcast Stack",
+    use: "พอดแคสต์ ซับคำใหญ่สลับเล็ก ขึ้นทีละคำ",
+    cards: true,
+    stack: true,
+    build: style("stack", "Podcast Stack", () => ({
+      // the look of the stack itself is drawn by drawStackCaption; these
+      // fields place it and size its small words
+      size: 3.4,
+      posY: 56,
+      animation: "none",
+      textAlign: "left",
     })),
   },
   {
@@ -230,4 +247,5 @@ export function templateTheme(look: TemplateLook, templateId = "podcast"): Templ
 export const TEMPLATE_KINDS: Record<string, TemplateItemKind[]> = {
   podcast: ["card", "title", "name", "end"],
   explain: ["card", "bullets", "bar", "title", "end"],
+  stack: ["card", "title", "name", "end"],
 };

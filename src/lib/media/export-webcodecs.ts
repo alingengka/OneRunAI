@@ -10,7 +10,12 @@
  * AudioEncoder จากนั้นรวม video+audio เป็นไฟล์ .mp4 เดียวด้วย mp4-muxer
  */
 import { releaseCanvas } from "./release-canvas";
-import { loadTemplateFont, type TemplateItem, type TemplateTheme } from "../template-items";
+import {
+  loadTemplateFont,
+  type StackOptions,
+  type TemplateItem,
+  type TemplateTheme,
+} from "../template-items";
 import { Muxer, ArrayBufferTarget } from "mp4-muxer";
 import { decodeAudioFromFile, type Segment } from "./audio";
 import type { MotionElement, MotionScene } from "./motion";
@@ -500,6 +505,7 @@ export async function exportWebCodecsVideo(
     /** Template cards and labels, with their colours. */
     templateItems?: TemplateItem[];
     templateTheme?: TemplateTheme;
+    stackCaption?: StackOptions & { font: string };
     /** Sound effects from the sound library. */
     sounds?: SoundClip[];
     /**
@@ -654,7 +660,7 @@ export async function exportWebCodecsVideo(
       await stickerLayer.prepare(options.stickers);
     }
 
-    if (options.templateItems?.length && options.templateTheme) {
+    if ((options.templateItems?.length || options.stackCaption) && options.templateTheme) {
       await loadTemplateFont(options.templateTheme);
     }
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
@@ -669,6 +675,7 @@ export async function exportWebCodecsVideo(
       stickerLayer: stickerLayer ?? undefined,
       templateItems: options.templateItems,
       templateTheme: options.templateTheme,
+      stackCaption: options.stackCaption,
     });
 
     // ไม่ต้องลด fps ตามความสามารถเครื่องอีกแล้ว เพราะไม่ได้อัดตามเวลาจริง

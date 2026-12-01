@@ -4,9 +4,12 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
+  drawStackCaption,
   drawTemplateItems,
   itemsAt,
   loadTemplateFont,
+  type StackLine,
+  type StackOptions,
   type TemplateItem,
   type TemplateTheme,
 } from "@/lib/template-items";
@@ -17,12 +20,14 @@ type Props = {
   time: number;
   width: number;
   height: number;
+  /** Podcast Stack: the caption line on screen, drawn here instead of the usual captions */
+  stack?: { line: StackLine | null; options: StackOptions } | undefined;
 };
 
-export function TemplateItemsOverlay({ items, theme, time, width, height }: Props) {
+export function TemplateItemsOverlay({ items, theme, time, width, height, stack }: Props) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const [fontReady, setFontReady] = useState(0);
-  const visible = itemsAt(items, time).length > 0;
+  const visible = itemsAt(items, time).length > 0 || !!stack?.line;
 
   useEffect(() => {
     let alive = true;
@@ -44,11 +49,13 @@ export function TemplateItemsOverlay({ items, theme, time, width, height }: Prop
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    // drawn at the canvas's own pixel size, like an export frame
+    // drawn at the canvas's own pixel size, like an export frame; the
+    // captions first, so full-screen cards cover them as in the export
+    if (stack?.line) drawStackCaption(ctx, w, h, stack.line, time, theme.font, stack.options);
     drawTemplateItems(ctx, w, h, items, time, theme);
-  }, [items, theme, time, width, height, fontReady]);
+  }, [items, theme, time, width, height, fontReady, stack]);
 
-  if (!items.length) return null;
+  if (!items.length && !stack) return null;
   return (
     <canvas
       ref={ref}

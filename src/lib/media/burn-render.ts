@@ -12,7 +12,13 @@ import {
   type MotionScene,
 } from "./motion";
 import { viralTextWindow } from "../scenes";
-import { drawTemplateItems, type TemplateItem, type TemplateTheme } from "../template-items";
+import {
+  drawStackCaption,
+  drawTemplateItems,
+  type StackOptions,
+  type TemplateItem,
+  type TemplateTheme,
+} from "../template-items";
 import { coverRect, sourceSize, type BrollTrack } from "./broll";
 import type { Sticker, StickerLayer } from "./stickers";
 import {
@@ -240,6 +246,8 @@ export type BurnRenderOptions = {
   /** Template cards and labels (Podcast Cards…), drawn over everything. */
   templateItems?: TemplateItem[] | undefined;
   templateTheme?: TemplateTheme | undefined;
+  /** Podcast Stack: caption lines drawn word by word, big and small */
+  stackCaption?: (StackOptions & { font: string }) | undefined;
 };
 
 export type VideoTransitions = {
@@ -709,7 +717,9 @@ export function createBurnRenderer(
       if (group.free) free.push(group);
       else line = group;
     }
-    if (line) painterFor(line)(line, time);
+    if (line && options.stackCaption) {
+      drawStackCaption(ctx, width, height, line, time, options.stackCaption.font, options.stackCaption);
+    } else if (line) painterFor(line)(line, time);
     for (const group of free) painterFor(group)(group, time);
   };
 

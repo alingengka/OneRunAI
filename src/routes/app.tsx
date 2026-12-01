@@ -492,6 +492,11 @@ function Studio() {
     () => templateTheme(lookById(templateLookId), templateId),
     [templateLookId, templateId],
   );
+  const stackOn = cardsTemplate && !!templateById(templateId)?.stack;
+  const stackOptions = useMemo(
+    () => ({ posY: style.posY, size: style.size, color: style.color }),
+    [style.posY, style.size, style.color],
+  );
   const [tab, setTab] = useState<Tab>("tools");
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
@@ -2389,6 +2394,7 @@ function Studio() {
         sounds,
         templateItems,
         templateTheme: itemsTheme,
+        ...(stackOn ? { stackCaption: { ...stackOptions, font: itemsTheme.font } } : {}),
       };
       const seconds = outputSegments.reduce((n, s) => n + (s.end - s.start), 0);
 
@@ -4355,9 +4361,11 @@ function Studio() {
                       />
                       {(() => {
                         // Every visible clip: the caption line, then free texts on top.
-                        const line = captionsOn
-                          ? groups.find((g) => t >= g.start && t <= g.end)
-                          : undefined;
+                        // Podcast Stack draws its caption line in TemplateItemsOverlay
+                        const line =
+                          captionsOn && !stackOn
+                            ? groups.find((g) => t >= g.start && t <= g.end)
+                            : undefined;
                         const visible = [
                           ...(line
                             ? [
@@ -4418,6 +4426,16 @@ function Studio() {
                         time={t}
                         width={frameWidth}
                         height={frameHeight}
+                        stack={
+                          stackOn
+                            ? {
+                                line: captionsOn
+                                  ? (groups.find((g) => t >= g.start && t <= g.end) ?? null)
+                                  : null,
+                                options: stackOptions,
+                              }
+                            : undefined
+                        }
                       />
                       {stickers.some((sticker) => sticker.kind !== "text") && (
                         <StickerOverlay

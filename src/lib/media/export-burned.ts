@@ -1,5 +1,10 @@
 import { releaseCanvas } from "./release-canvas";
-import { loadTemplateFont, type TemplateItem, type TemplateTheme } from "../template-items";
+import {
+  loadTemplateFont,
+  type StackOptions,
+  type TemplateItem,
+  type TemplateTheme,
+} from "../template-items";
 import type { Segment } from "./audio";
 import type { MotionElement, MotionScene } from "./motion";
 import { createBurnRenderer, ensureCaptionFonts, targetSize, type ExportResolution, type VideoTransitions } from "./burn-render";
@@ -98,6 +103,7 @@ export async function exportBurnedVideo(
     /** Template cards and labels, with their colours. */
     templateItems?: TemplateItem[];
     templateTheme?: TemplateTheme;
+    stackCaption?: StackOptions & { font: string };
     /** Requested frame rate; real-time capture may still lower it. */
     fps?: number;
   } = {},
@@ -232,7 +238,7 @@ export async function exportBurnedVideo(
       await stickerLayer.prepare(options.stickers);
     }
 
-    if (options.templateItems?.length && options.templateTheme) {
+    if ((options.templateItems?.length || options.stackCaption) && options.templateTheme) {
       await loadTemplateFont(options.templateTheme);
     }
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
@@ -247,6 +253,7 @@ export async function exportBurnedVideo(
       stickerLayer: stickerLayer ?? undefined,
       templateItems: options.templateItems,
       templateTheme: options.templateTheme,
+      stackCaption: options.stackCaption,
     });
 
 
