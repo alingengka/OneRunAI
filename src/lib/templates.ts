@@ -1,0 +1,188 @@
+/**
+ * Templates from Alinggg's Edit Center (the local editing app), as OneRun
+ * caption styles: each template is a caption look, and each colour set
+ * ("look") recolours its accent. They use only CaptionStyle fields, so the
+ * preview and the export draw them the same way as every other style.
+ *
+ * Edit Center sizes are pixels on a 1080x1920 frame; OneRun sizes are % of
+ * the video height (px / 19.2).
+ */
+import { baseStyle, type CaptionStyle } from "./captions";
+
+export type TemplateLook = {
+  id: string;
+  name: string;
+  /** keyword / highlight colour */
+  accent: string;
+  /** caption text colour */
+  text: string;
+  /** dark text on light boxes */
+  ink: string;
+};
+
+/** The six colour sets; Butter v7 is the approved one. */
+export const templateLooks: TemplateLook[] = [
+  { id: "butter", name: "Butter v7", accent: "#FFE27A", text: "#FFFFFF", ink: "#1D1B18" },
+  { id: "peach", name: "Soft Peach", accent: "#FFC9A8", text: "#FFFFFF", ink: "#1D1B18" },
+  { id: "sky", name: "Sky", accent: "#B5E2FF", text: "#FFFFFF", ink: "#1D1B18" },
+  { id: "cream", name: "Cream", accent: "#FFF6DC", text: "#FFF9EE", ink: "#1D1B18" },
+  { id: "matcha", name: "Matcha", accent: "#CDEBB0", text: "#FFFFFF", ink: "#1D1B18" },
+  { id: "navy-pink", name: "Navy Pink", accent: "#FF3D8B", text: "#FFFFFF", ink: "#0F1B3D" },
+];
+
+const PB = "'PB Champasak', 'Noto Sans Lao', sans-serif";
+
+/** Edit Center's caption base: PB Champasak bold, soft shadow, three words. */
+const ecBase: CaptionStyle = {
+  ...baseStyle,
+  fontFamily: PB,
+  fontWeight: 700,
+  size: 3.6,
+  color: "#FFFFFF",
+  stroke: "none",
+  shadow: "small",
+  shadowColor: "#000000",
+  highlight: "none",
+  posX: 50,
+  posY: 73,
+  captionMode: "fixed",
+  wordsPerGroup: 3,
+  wordsPerLine: 0,
+  textAlign: "center",
+  animation: "fade",
+  animationSpeed: 1,
+  plate: false,
+  lineGap: 0.08,
+  lineStyles: {},
+};
+
+export type Template = {
+  id: string;
+  name: string;
+  /** what it suits, shown under the name */
+  use: string;
+  build: (look: TemplateLook) => CaptionStyle;
+};
+
+const style =
+  (id: string, name: string, patch: (look: TemplateLook) => Partial<CaptionStyle>) =>
+  (look: TemplateLook): CaptionStyle => ({
+    ...ecBase,
+    id: `tpl-${id}-${look.id}`,
+    name: `${name} · ${look.name}`,
+    color: look.text,
+    ...patch(look),
+  });
+
+export const templates: Template[] = [
+  {
+    id: "vlog",
+    name: "Vlog Minimal",
+    use: "วล็อก ภาพเต็มจอ (สไตล์ v7)",
+    build: style("vlog", "Vlog Minimal", () => ({ posY: 73, animation: "fade" })),
+  },
+  {
+    id: "travel",
+    name: "Travel Diary",
+    use: "เที่ยว / ซีรีส์ EP",
+    build: style("travel", "Travel Diary", (look) => ({
+      posY: 77,
+      animation: "pop",
+      // the word being said takes the accent colour, as Edit Center's karaoke word
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
+  {
+    id: "kinetic",
+    name: "Talk Kinetic",
+    use: "พูดหน้ากล้อง / คลิปสอน",
+    build: style("kinetic", "Talk Kinetic", (look) => ({
+      size: 4,
+      posY: 66,
+      // only the word being said takes the accent colour and lifts
+      // (karaoke styles would keep every word already said coloured)
+      animation: "bounce",
+      highlight: "color",
+      highlightColor: look.accent,
+    })),
+  },
+  {
+    id: "story",
+    name: "Story Box",
+    use: "เล่าเรื่อง / ชิลๆ คุยกัน",
+    build: style("story", "Story Box", (look) => ({
+      posY: 70,
+      color: look.ink,
+      shadow: "none",
+      plate: true,
+      plateColor: "#FFFFFF",
+      plateOpacity: 1,
+      plateRadius: 0.3,
+      highlight: "box",
+      highlightColor: look.accent,
+      highlightTextColor: look.ink,
+      animation: "pop",
+    })),
+  },
+  {
+    id: "steps",
+    name: "Steps",
+    use: "How-to / ทำทีละขั้น",
+    build: style("steps", "Steps", (look) => ({
+      size: 3.3,
+      posY: 77,
+      textAlign: "left",
+      highlight: "color",
+      highlightColor: look.accent,
+      animation: "slideUp",
+    })),
+  },
+  {
+    id: "review",
+    name: "Food Review",
+    use: "รีวิวร้าน / ของกิน",
+    build: style("review", "Food Review", (look) => ({
+      posY: 74,
+      highlight: "box",
+      highlightColor: look.accent,
+      highlightTextColor: "#2A2418",
+      animation: "pop",
+    })),
+  },
+  {
+    id: "explain",
+    name: "Explainer",
+    use: "สอน / อธิบาย คำเล็ก + คำใหญ่สีเหลือง",
+    build: style("explain", "Explainer", (look) => {
+      // Explainer keeps its own yellow unless another colour set is picked.
+      const accent = look.id === "butter" ? "#F2F542" : look.accent;
+      return {
+        size: 3.4,
+        posY: 58,
+        shadow: "medium",
+        splitLines: 2,
+        captionMode: "fixed",
+        wordsPerGroup: 4,
+        lineGap: 0,
+        animation: "pop",
+        lineStyles: {
+          0: { scale: 0.75, italic: true },
+          1: { color: accent, scale: 1.55, bold: true },
+        },
+      };
+    }),
+  },
+];
+
+export const templateById = (id: string) => templates.find((t) => t.id === id);
+export const lookById = (id: string) => templateLooks.find((l) => l.id === id) ?? templateLooks[0]!;
+
+/** Which template and colour set a style came from (null when it is not a template). */
+export function templateOf(
+  style: Pick<CaptionStyle, "id">,
+): { template: string; look: string } | null {
+  const match = /^tpl-([a-z]+)-([a-z-]+)$/.exec(style.id);
+  if (!match || !templateById(match[1]!)) return null;
+  return { template: match[1]!, look: match[2]! };
+}

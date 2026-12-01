@@ -14,9 +14,10 @@ import {
   type CaptionStyle,
 } from "@/lib/captions";
 import { loadCustomStyles, removeCustomStyle, saveCustomStyle } from "@/lib/style-library";
+import { lookById, templateLooks, templateOf, templates } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 
-type Mode = "fixed" | "animation" | "mine";
+type Mode = "templates" | "fixed" | "animation" | "mine";
 type WordMode = "word" | "sentence";
 
 type Props = {
@@ -76,7 +77,11 @@ function PresetPreview({
     return (
       <span
         className="w-4/5 truncate rounded-sm px-2 py-0.5 text-left text-lg font-bold"
-        style={{ background: preset.plateColor, color: preset.color, fontFamily: preset.fontFamily }}
+        style={{
+          background: preset.plateColor,
+          color: preset.color,
+          fontFamily: preset.fontFamily,
+        }}
       >
         {text}
       </span>
@@ -129,11 +134,16 @@ function AnimationCard({
         aria-pressed={active}
         className={cn(
           "flex aspect-[1.75/1] w-full min-h-24 items-center justify-center overflow-hidden rounded-md border bg-preview px-2 text-preview-foreground transition-colors",
-          active ? "border-primary ring-2 ring-primary/30" : "border-border hover:border-primary/50",
+          active
+            ? "border-primary ring-2 ring-primary/30"
+            : "border-border hover:border-primary/50",
         )}
       >
         <span
-          className={cn("cap-demo max-w-full truncate text-xl font-bold text-preview-foreground", `cap-demo-${value}`)}
+          className={cn(
+            "cap-demo max-w-full truncate text-xl font-bold text-preview-foreground",
+            `cap-demo-${value}`,
+          )}
           style={{ fontFamily }}
         >
           {text}
@@ -145,8 +155,21 @@ function AnimationCard({
 }
 
 export function StylePicker({ activeId, activeStyle, onSelect, onChange, language }: Props) {
-  const [mode, setMode] = useState<Mode>("fixed");
-  const [wordMode, setWordMode] = useState<WordMode>(captionModeOf(activeStyle) === "word" ? "word" : "sentence");
+  const fromTemplate = templateOf(activeStyle);
+  const [mode, setMode] = useState<Mode>(fromTemplate ? "templates" : "fixed");
+  const [lookId, setLookId] = useState(fromTemplate?.look ?? templateLooks[0]!.id);
+  const look = lookById(lookId);
+  const pickLook = (id: string) => {
+    setLookId(id);
+    // recolour the template in use, keeping where and how big the person put it
+    const template = fromTemplate && templates.find((t) => t.id === fromTemplate.template);
+    if (template) {
+      onSelect({ ...template.build(lookById(id)), posY: activeStyle.posY, size: activeStyle.size });
+    }
+  };
+  const [wordMode, setWordMode] = useState<WordMode>(
+    captionModeOf(activeStyle) === "word" ? "word" : "sentence",
+  );
   const sampleText = sampleTextForLanguage(language);
   const [customStyles, setCustomStyles] = useState<CaptionStyle[]>(() =>
     typeof window === "undefined" ? [] : loadCustomStyles(),
@@ -156,16 +179,16 @@ export function StylePicker({ activeId, activeStyle, onSelect, onChange, languag
     (option) => option.value !== "none" && animationModes[option.value].includes(wordMode),
   );
 
-
   return (
     <div className="space-y-5 pb-3">
       <div
-        className="grid grid-cols-3 border-b border-border"
+        className="grid grid-cols-4 border-b border-border"
         role="tablist"
         aria-label="หมวดสไตล์"
       >
         {(
           [
+            ["templates", "เทมเพลต"],
             ["fixed", "สไตล์คงที่"],
             ["animation", "อนิเมชัน"],
             ["mine", "ของฉัน"],
@@ -192,7 +215,11 @@ export function StylePicker({ activeId, activeStyle, onSelect, onChange, languag
       {mode === "animation" && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-secondary/50 p-2.5">
           <p className="text-xs text-muted-foreground">รูปแบบการขึ้นคำ</p>
-          <div className="flex rounded-md bg-background p-0.5" role="tablist" aria-label="รูปแบบการขึ้นคำ">
+          <div
+            className="flex rounded-md bg-background p-0.5"
+            role="tablist"
+            aria-label="รูปแบบการขึ้นคำ"
+          >
             <Button
               type="button"
               role="tab"
@@ -241,6 +268,64 @@ export function StylePicker({ activeId, activeStyle, onSelect, onChange, languag
         </div>
       )}
 
+      {mode === "templates" && (
+        <div className="space-y-4">
+          <div>
+            <p className="mb-2 text-xs text-muted-foreground">ชุดสี</p>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="ชุดสีเทมเพลต">
+              {templateLooks.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={lookId === option.id}
+                  onClick={() => pickLook(option.id)}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                    lookId === option.id
+                      ? "border-primary bg-primary/10 text-foreground"
+                      : "border-border text-muted-foreground hover:border-primary/50",
+                  )}
+                >
+                  <span
+                    className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20"
+                    style={{ background: option.accent }}
+                  />
+                  {option.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {templates.map((template) => {
+              const preset = template.build(look);
+              const active = fromTemplate?.template === template.id;
+              return (
+                <article key={template.id} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelect(preset)}
+                    aria-label={`ใช้เทมเพลต ${template.name}`}
+                    aria-pressed={active}
+                    className={cn(
+                      "flex aspect-[1.75/1] min-h-24 w-full items-center justify-center overflow-hidden rounded-md border bg-preview text-preview-foreground transition-colors",
+                      active
+                        ? "border-primary ring-2 ring-primary/30"
+                        : "border-border hover:border-primary/50",
+                    )}
+                  >
+                    <PresetPreview preset={preset} text={sampleText} language={language} />
+                  </button>
+                  <p className="mt-2 truncate text-sm font-semibold text-foreground">
+                    {template.name}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">{template.use}</p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {mode === "mine" && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-secondary/40 p-3">
@@ -259,9 +344,8 @@ export function StylePicker({ activeId, activeStyle, onSelect, onChange, languag
         <p className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           ยังไม่มีสไตล์ที่บันทึก
         </p>
-      ) : mode === "animation" ? null : (
+      ) : mode === "animation" || mode === "templates" ? null : (
         <div className="grid grid-cols-2 gap-3">
-
           {presets.map((preset) => (
             <article key={preset.id} className="min-w-0">
               <div
