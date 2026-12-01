@@ -203,30 +203,41 @@ function sample(templateId: string, lang: Lang): { items: TemplateItem[]; still:
 }
 
 /** A soft studio backdrop with a person's outline, so labels read as on a real clip. */
-function backdrop(w: number, h: number): HTMLCanvasElement {
+/**
+ * The picture behind the sample: a frame of the person's own clip, cover-cropped
+ * to 9:16; without a clip, a warm blurred backdrop with soft lights (no figure).
+ */
+function backdrop(w: number, h: number, frame?: CanvasImageSource | null): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
   const ctx = c.getContext("2d")!;
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, "#6B6F86");
-  bg.addColorStop(1, "#2E3142");
+  if (frame && "width" in frame && Number(frame.width) > 0) {
+    const fw = Number(frame.width);
+    const fh = Number(frame.height);
+    const s = Math.max(w / fw, h / fh);
+    ctx.drawImage(frame, (w - fw * s) / 2, (h - fh * s) / 2, fw * s, fh * s);
+    return c;
+  }
+  const bg = ctx.createLinearGradient(0, 0, w * 0.4, h);
+  bg.addColorStop(0, "#E9C9A8");
+  bg.addColorStop(0.55, "#B7869A");
+  bg.addColorStop(1, "#4D4566");
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
-  const glow = ctx.createRadialGradient(w * 0.75, h * 0.15, 0, w * 0.75, h * 0.15, w * 0.8);
-  glow.addColorStop(0, "rgba(255,220,180,0.35)");
-  glow.addColorStop(1, "rgba(255,220,180,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "#1C1E2A";
-  ctx.beginPath();
-  ctx.ellipse(w * 0.5, h * 0.4, w * 0.13, h * 0.085, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(w * 0.5, h * 0.82, w * 0.42, h * 0.3, 0, Math.PI, 0);
-  ctx.lineTo(w * 0.92, h);
-  ctx.lineTo(w * 0.08, h);
-  ctx.fill();
+  // soft out-of-focus lights
+  for (const [x, y, r, a] of [
+    [0.2, 0.18, 0.28, 0.35],
+    [0.85, 0.32, 0.22, 0.28],
+    [0.3, 0.62, 0.3, 0.18],
+    [0.78, 0.82, 0.34, 0.22],
+  ] as const) {
+    const g = ctx.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w);
+    g.addColorStop(0, `rgba(255,240,220,${a})`);
+    g.addColorStop(1, "rgba(255,240,220,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
   return c;
 }
 
@@ -234,9 +245,11 @@ type Props = {
   templateId: string;
   look: TemplateLook;
   language?: string | undefined;
+  /** a frame of the clip being edited, shown behind the sample */
+  frame?: CanvasImageSource | null | undefined;
 };
 
-export function TemplatePreview({ templateId, look, language }: Props) {
+export function TemplatePreview({ templateId, look, language, frame }: Props) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const lang: Lang = language === "lo" || language === "en" ? language : "th";
@@ -277,7 +290,7 @@ export function TemplatePreview({ templateId, look, language }: Props) {
           }
         : {}),
     });
-    const source = backdrop(w, h);
+    const source = backdrop(w, h, frame);
     const seg = { start: 0, end: 99 };
     let alive = true;
     let raf = 0;
@@ -302,7 +315,7 @@ export function TemplatePreview({ templateId, look, language }: Props) {
       alive = false;
       cancelAnimationFrame(raf);
     };
-  }, [templateId, look, lang, playing]);
+  }, [templateId, look, lang, playing, frame]);
 
   return (
     <canvas

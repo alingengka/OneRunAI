@@ -29,6 +29,8 @@ type Props = {
   language?: string;
   /** the Template menu: only the templates, no style tabs */
   templatesOnly?: boolean;
+  /** a frame of the clip, behind the template samples */
+  sampleFrame?: CanvasImageSource | null | undefined;
 };
 
 const strokeWidth = { none: 0, small: 1, medium: 2, large: 3 } as const;
@@ -164,6 +166,7 @@ export function StylePicker({
   onChange,
   language,
   templatesOnly,
+  sampleFrame,
 }: Props) {
   const fromTemplate = templateOf(activeStyle);
   const [pickedMode, setMode] = useState<Mode>("fixed");
@@ -327,7 +330,12 @@ export function StylePicker({
                         : "border-border hover:border-primary/50",
                     )}
                   >
-                    <TemplatePreview templateId={template.id} look={look} language={language} />
+                    <TemplatePreview
+                      templateId={template.id}
+                      look={look}
+                      language={language}
+                      frame={sampleFrame}
+                    />
                   </button>
                   <p className="mt-1.5 truncate text-xs font-semibold text-foreground sm:text-sm">
                     {template.name}

@@ -3096,6 +3096,33 @@ function Studio() {
   };
 
   /** AI title, big-word cards and end card from the captions; name labels stay. */
+  /** A still of the clip for the template samples, taken when the Template menu opens. */
+  const [sampleFrame, setSampleFrame] = useState<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    if (tab !== "templates" || !videoUrl) return;
+    const v = videoRef.current;
+    if (!v) return;
+    const grab = () => {
+      if (!v.videoWidth || !v.videoHeight) return;
+      const scale = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(v.videoWidth * scale);
+      c.height = Math.round(v.videoHeight * scale);
+      try {
+        c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+        setSampleFrame(c);
+      } catch {
+        /* not drawable (yet): the samples keep their own backdrop */
+      }
+    };
+    if (v.readyState >= 2) grab();
+    else v.addEventListener("loadeddata", grab, { once: true });
+    return () => v.removeEventListener("loadeddata", grab);
+  }, [tab, videoUrl]);
+  useEffect(() => {
+    if (!videoUrl) setSampleFrame(null);
+  }, [videoUrl]);
+
   /** Lets go of every other selection when a template card is picked. */
   const letGoForTemplate = () => {
     setSelectedWord(null);
@@ -4128,6 +4155,7 @@ function Studio() {
           {tab === "templates" && (
             <StylePicker
               templatesOnly
+              sampleFrame={sampleFrame}
               activeId={style.id}
               activeStyle={style}
               language={languages[0] ?? "th"}
