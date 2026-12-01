@@ -855,10 +855,12 @@ function Studio() {
       segmentCount: segments.length,
       segments,
       speechSegments: analysisSegmentsRef.current,
+      quiet,
       outputSegments,
       stickers,
     };
   }, [
+    quiet,
     visibleWords,
     groups,
     textGroups,
@@ -1033,6 +1035,29 @@ function Studio() {
     return () => cancelAnimationFrame(raf);
   }, [outputSegments, silences, clock]);
 
+  /** Where the sound has speech, without changing the cuts (a reopened project). */
+  const measureSpeech = useCallback(
+    async (target: File) => {
+      try {
+        let buffer = audioBufferRef.current;
+        if (!buffer) {
+          buffer = await decodeAudioFromFile(target);
+          audioBufferRef.current = buffer;
+          setPeaks(computePeaks(buffer));
+        }
+        const detected = detectSpeechSegments(buffer, {
+          ...defaultSilenceOptions,
+          thresholdDb: threshold,
+          minSilence,
+        });
+        setSpeechParts(smoothSpeechSegments(detected, buffer.duration));
+      } catch {
+        /* no sound to read: captions follow the words only */
+      }
+    },
+    [threshold, minSilence],
+  );
+
   const analyze = useCallback(async (target: File, thresholdDb: number, minSil: number) => {
     setAnalyzing(true);
     try {
@@ -1187,6 +1212,9 @@ function Studio() {
     setTime(0);
     if (preserveRestored) {
       analysisPromiseRef.current = null;
+      // the saved cuts stay; only learn where the sound has speech, so
+      // captions hide where nobody speaks in a reopened project too
+      void measureSpeech(f);
       return;
     }
     const pending = analyze(f, threshold, minSilence).catch(() => undefined);
