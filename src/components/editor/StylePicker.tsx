@@ -15,6 +15,7 @@ import {
 } from "@/lib/captions";
 import { loadCustomStyles, removeCustomStyle, saveCustomStyle } from "@/lib/style-library";
 import { lookById, templateLooks, templateOf, templates } from "@/lib/templates";
+import { TemplatePreview } from "./TemplatePreview";
 import { cn } from "@/lib/utils";
 
 type Mode = "templates" | "fixed" | "animation" | "mine";
@@ -308,30 +309,32 @@ export function StylePicker({
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
             {templates.map((template) => {
-              const preset = template.build(look);
               const active = fromTemplate?.template === template.id;
               return (
                 <article key={template.id} className="min-w-0">
                   <button
                     type="button"
-                    onClick={() => onSelect(preset)}
+                    onClick={() => onSelect(template.build(look))}
                     aria-label={`ใช้เทมเพลต ${template.name}`}
                     aria-pressed={active}
+                    title={template.use}
                     className={cn(
-                      "flex aspect-[1.75/1] min-h-24 w-full items-center justify-center overflow-hidden rounded-md border bg-preview text-preview-foreground transition-colors",
+                      "block w-full overflow-hidden rounded-lg border bg-preview transition-colors",
                       active
-                        ? "border-primary ring-2 ring-primary/30"
+                        ? "border-primary ring-2 ring-primary/40"
                         : "border-border hover:border-primary/50",
                     )}
                   >
-                    <PresetPreview preset={preset} text={sampleText} language={language} />
+                    <TemplatePreview templateId={template.id} look={look} language={language} />
                   </button>
-                  <p className="mt-2 truncate text-sm font-semibold text-foreground">
+                  <p className="mt-1.5 truncate text-xs font-semibold text-foreground sm:text-sm">
                     {template.name}
                   </p>
-                  <p className="truncate text-xs text-muted-foreground">{template.use}</p>
+                  <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                    {template.use}
+                  </p>
                 </article>
               );
             })}
