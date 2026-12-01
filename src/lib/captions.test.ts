@@ -2,6 +2,9 @@ import {
   tokenizeWords,
   assignClipIds,
   balancedSplitIndex,
+  CAPTION_PAUSE,
+  captionShowsAt,
+  stylePresets,
   captionModeOf,
   groupCaptions,
   groupSentences,
@@ -93,6 +96,39 @@ assert(balancedSplitIndex(["a", "bb", "ccccccccc"]) === 2, "lead-in before a lon
   const quoted = tokenizeWords('"ສະບາຍດີ"');
   assert(quoted.length === 1, `quotes stay on the word: ${JSON.stringify(quoted)}`);
   assert(tokenizeWords("hello, world").join("|") === "hello,|world", "english unchanged");
+}
+
+// No caption on screen while nobody speaks — in every style and template.
+// (This came back three times; keep it guarded.)
+{
+  const { templates, templateLooks } = await import("./templates");
+  // "a b", 1.5 s of silence, then "c d e f": the pause falls inside a
+  // 3- or 4-word line, the case that showed captions over silence
+  const talk = [w("a", 0, 0.3), w("b", 0.35, 0.6), w("c", 2.1, 2.4), w("d", 2.45, 2.7), w("e", 2.75, 3), w("f", 3.05, 3.3)];
+  const silent = [0.9, 1.3, 1.8];
+  const looks = [
+    ...stylePresets,
+    ...templates.map((t) => t.build(templateLooks[0]!)),
+  ];
+  for (const look of looks) {
+    for (const words of [talk, assignClipIds(talk, look)]) {
+      const groups = groupCaptions(words, look);
+      for (const at of silent) {
+        const on = groups.filter((g) => captionShowsAt(g, at));
+        assert(!on.length, `${look.name}: caption "${on.map((g) => g.words.map((x) => x.text).join(" ")).join("|")}" shows at ${at}s in silence`);
+      }
+      for (const at of [0.1, 0.5, 2.2, 2.9]) {
+        assert(groups.some((g) => captionShowsAt(g, at)), `${look.name}: no caption at ${at}s while speaking`);
+      }
+    }
+  }
+  // a line already made across a pause (older projects): hidden in the pause only
+  const across = { start: 0, end: 3.3, words: talk };
+  assert(captionShowsAt(across, 0.5), "shows while speaking");
+  assert(!captionShowsAt(across, 1.5), "hidden in a long pause inside the line");
+  assert(captionShowsAt(across, 2.5), "back when speech resumes");
+  const short = { start: 0, end: 1, words: [w("a", 0, 0.3), w("b", 0.3 + CAPTION_PAUSE - 0.1, 1)] };
+  assert(captionShowsAt(short, 0.5), "a short pause keeps the line (no flicker)");
 }
 
 console.log("caption grouping tests passed");

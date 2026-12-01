@@ -79,6 +79,7 @@ import {
   baseStyle,
   assignClipIds,
   groupCaptions,
+  captionShowsAt,
   joinCaptionWords,
   newClipId,
   type CaptionGroup,
@@ -4603,7 +4604,7 @@ function Studio() {
                         // Podcast Stack draws its caption line in TemplateItemsOverlay
                         const line =
                           captionsOn && !stackOn
-                            ? groups.find((g) => t >= g.start && t <= g.end)
+                            ? groups.find((g) => captionShowsAt(g, t, 0))
                             : undefined;
                         const visible = [
                           ...(line
@@ -4679,7 +4680,7 @@ function Studio() {
                           stackOn
                             ? {
                                 line: captionsOn
-                                  ? (groups.find((g) => t >= g.start && t <= g.end) ?? null)
+                                  ? (groups.find((g) => captionShowsAt(g, t, 0)) ?? null)
                                   : null,
                                 options: stackOptions,
                               }

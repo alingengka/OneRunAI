@@ -33,6 +33,7 @@ import {
   emphasizedWeight,
   needsSpace,
   balancedSplitIndex,
+  captionShowsAt,
   isKeyword,
   splitEmphasis,
   shadowBlur,
@@ -718,7 +719,8 @@ export function createBurnRenderer(
       if (group.start - 0.02 > time) break;
       if (time > group.end + 0.02) continue;
       if (group.free) free.push(group);
-      else line = group;
+      // a pause inside the line hides it, as in the preview
+      else line = captionShowsAt(group, time) ? group : null;
     }
     if (line && options.stackCaption) {
       drawStackCaption(ctx, width, height, line, time, options.stackCaption.font, options.stackCaption);
