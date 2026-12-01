@@ -2664,7 +2664,25 @@ function Studio() {
   togglePlayRef.current = togglePlay;
   // Delete / Backspace removes the selected word or sticker (desktop, like CapCut).
   const deleteSelectionRef = useRef<() => boolean>(() => false);
+  const clipKey = selectedClip ? `${selectedClip.kind}:${selectedClip.id}` : null;
+  // picking anything else lets go of the template card, so Delete hits that thing
+  useEffect(() => {
+    if (
+      selectedWord != null ||
+      selectedCaption ||
+      selectedSticker ||
+      selectedSound ||
+      clipKey ||
+      selectedPart != null
+    )
+      setSelectedTemplateItem(null);
+  }, [selectedWord, selectedCaption, selectedSticker, selectedSound, clipKey, selectedPart]);
   deleteSelectionRef.current = () => {
+    if (selectedTemplateItem && templateItems.some((item) => item.id === selectedTemplateItem)) {
+      setTemplateItems((items) => items.filter((item) => item.id !== selectedTemplateItem));
+      setSelectedTemplateItem(null);
+      return true;
+    }
     if (selectedPartValid != null) {
       if (parts[selectedPartValid]?.removed) restoreVideoPart(selectedPartValid);
       else deleteVideoPart(selectedPartValid);
@@ -2703,6 +2721,7 @@ function Studio() {
     clipStyles: Record<string, Partial<CaptionStyle>>;
     sounds: SoundClip[];
     videoEdit: VideoEdit;
+    templateItems: TemplateItem[];
   };
   const historyRef = useRef<{
     past: EditSnapshot[];
@@ -2714,7 +2733,7 @@ function Studio() {
   }>({ past: [], future: [], committed: null, pendingBase: null, restoring: false, timer: 0 });
   useEffect(() => {
     const h = historyRef.current;
-    const now = { words, stickers, style, clipStyles, sounds, videoEdit };
+    const now = { words, stickers, style, clipStyles, sounds, videoEdit, templateItems };
     if (h.restoring || !h.committed) {
       h.restoring = false;
       h.committed = now;
@@ -2729,9 +2748,9 @@ function Studio() {
         h.future = [];
       }
       h.pendingBase = null;
-      h.committed = { words, stickers, style, clipStyles, sounds, videoEdit };
+      h.committed = { words, stickers, style, clipStyles, sounds, videoEdit, templateItems };
     }, 400);
-  }, [words, stickers, style, clipStyles, sounds, videoEdit]);
+  }, [words, stickers, style, clipStyles, sounds, videoEdit, templateItems]);
   // AI captions (and words added later) become caption clips right away, like
   // CapCut's auto captions. Not an edit of its own, so it is not an undo step.
   useEffect(() => {
@@ -2788,7 +2807,7 @@ function Studio() {
   const historyStepRef = useRef<(direction: "undo" | "redo") => boolean>(() => false);
   historyStepRef.current = (direction) => {
     const h = historyRef.current;
-    const current = { words, stickers, style, clipStyles, sounds, videoEdit };
+    const current = { words, stickers, style, clipStyles, sounds, videoEdit, templateItems };
     // A change still settling counts as its own step first.
     if (h.pendingBase) {
       window.clearTimeout(h.timer);
@@ -2810,6 +2829,10 @@ function Studio() {
     setClipStyles(snap.clipStyles);
     setSounds(snap.sounds);
     setVideoEdit(snap.videoEdit);
+    setTemplateItems(snap.templateItems);
+    setSelectedTemplateItem((id) =>
+      id && snap.templateItems.some((item) => item.id === id) ? id : null,
+    );
     setSelectedPart(null);
     setSelectedSound((id) => (id && snap.sounds.some((c) => c.id === id) ? id : null));
     setSelectedWord(null);
@@ -2948,6 +2971,7 @@ function Studio() {
         setMultiClips([]);
         setMultiMode(false);
         setSelectedPart(null);
+        setSelectedTemplateItem(null);
         return;
       }
       if (deleteSelectionRef.current()) event.preventDefault();
@@ -3049,11 +3073,18 @@ function Studio() {
   };
 
   /** AI title, big-word cards and end card from the captions; name labels stay. */
-  /** A template card picked on the timeline: open it in the Template menu. */
-  const selectTemplateItem = (id: string) => {
+  /** Lets go of every other selection when a template card is picked. */
+  const letGoForTemplate = () => {
     setSelectedWord(null);
+    setSelectedCaption(null);
     setSelectedSticker(null);
     setSelectedSound(null);
+    setSelectedPart(null);
+    selectClip(null);
+  };
+  /** A template card picked on the timeline: open it in the Template menu. */
+  const selectTemplateItem = (id: string) => {
+    letGoForTemplate();
     setSelectedTemplateItem(id);
     setTab("templates");
     const item = templateItems.find((i) => i.id === id);
@@ -4497,9 +4528,7 @@ function Studio() {
                         onSelect={(id) => {
                           setSelectedTemplateItem(id);
                           if (id) {
-                            setSelectedWord(null);
-                            setSelectedSticker(null);
-                            setSelectedSound(null);
+                            letGoForTemplate();
                             setTab("templates");
                           }
                         }}
