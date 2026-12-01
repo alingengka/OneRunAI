@@ -27,6 +27,7 @@ import {
   Zap,
   SlidersHorizontal,
   Palette,
+  LayoutTemplate,
   Music2,
   Pencil,
   Scissors,
@@ -245,6 +246,7 @@ function GatedStudio() {
 
 type Tab =
   | "tools"
+  | "templates"
   | "styles"
   | "customize"
   | "text"
@@ -255,11 +257,12 @@ type Tab =
   | "export";
 
 /** Editor menu: each section opens its default tab; some sections hold sub-tabs. */
-type Section = "ai" | "captions" | "style" | "scenes" | "audio" | "export";
+type Section = "ai" | "captions" | "templates" | "style" | "scenes" | "audio" | "export";
 
 const SECTIONS: { id: Section; label: string; short: string; tab: Tab; icon: LucideIcon }[] = [
   { id: "ai", label: "เครื่องมือ AI", short: "AI", tab: "tools", icon: Sparkles },
   { id: "captions", label: "ซับไตเติล", short: "ซับ", tab: "text", icon: Captions },
+  { id: "templates", label: "เทมเพลต", short: "เทมเพลต", tab: "templates", icon: LayoutTemplate },
   { id: "style", label: "สไตล์", short: "สไตล์", tab: "styles", icon: Palette },
   { id: "scenes", label: "ซีน & สติกเกอร์", short: "ซีน", tab: "scenes", icon: Clapperboard },
   { id: "audio", label: "เสียง", short: "เสียง", tab: "audio", icon: Music2 },
@@ -3035,6 +3038,51 @@ function Studio() {
   };
 
   /** AI title, big-word cards and end card from the captions; name labels stay. */
+  /** A style or template picked in the Style or Template menu. */
+  const pickStyle = (preset: CaptionStyle) => {
+    changeGlobalStyle((current) => ({
+      ...preset,
+      captionMode: current.captionMode ?? preset.captionMode,
+      joinWords: current.joinWords ?? preset.joinWords,
+      // presets on the default Latin font keep the font picked for the language
+      fontFamily:
+        preset.fontFamily === baseStyle.fontFamily ? current.fontFamily : preset.fontFamily,
+    }));
+    toast.success(`ใช้สไตล์ ${preset.name}`);
+    const picked = templateOf(preset);
+    if (picked && templateById(picked.template)?.cards && !templateItems.length) {
+      // a start: the opening title (Reply Comment: the comment) and the
+      // end card; big-word cards are added by the person
+      const end = Math.max(0, (duration || 10) - 2.5);
+      setTemplateItems([
+        picked.template === "reply"
+          ? {
+              id: "ti-comment",
+              kind: "comment",
+              start: 0,
+              end: Math.round(Math.max(3, duration || 10) * 10) / 10,
+              text: "พิมพ์คอมเมนต์ที่จะตอบ *ตรงนี้*",
+              small: "ชื่อคนคอมเมนต์",
+            }
+          : {
+              id: "ti-title",
+              kind: "title",
+              start: 0,
+              end: 2.8,
+              text: "หัวข้อคลิป *สั้นๆ*",
+            },
+        {
+          id: "ti-end",
+          kind: "end",
+          start: Math.round(end * 10) / 10,
+          end: Math.round((end + 2.5) * 10) / 10,
+          text: "ติดตามได้ที่ *OneRun*",
+          foot: "กดติดตามเพื่อไม่พลาดคลิปใหม่",
+        },
+      ]);
+    }
+  };
+
   const suggestCards = async () => {
     try {
       const lang = languages[0] ?? "lo";
@@ -3965,55 +4013,11 @@ function Studio() {
               activeStyle={style}
               language={languages[0] ?? "th"}
               onChange={changeGlobalStyle}
-              onSelect={(preset) => {
-                changeGlobalStyle((current) => ({
-                  ...preset,
-                  captionMode: current.captionMode ?? preset.captionMode,
-                  joinWords: current.joinWords ?? preset.joinWords,
-                  // presets on the default Latin font keep the font picked for the language
-                  fontFamily:
-                    preset.fontFamily === baseStyle.fontFamily
-                      ? current.fontFamily
-                      : preset.fontFamily,
-                }));
-                toast.success(`ใช้สไตล์ ${preset.name}`);
-                const picked = templateOf(preset);
-                if (picked && templateById(picked.template)?.cards && !templateItems.length) {
-                  // a start: the opening title (Reply Comment: the comment) and the
-                  // end card; big-word cards are added by the person
-                  const end = Math.max(0, (duration || 10) - 2.5);
-                  setTemplateItems([
-                    picked.template === "reply"
-                      ? {
-                          id: "ti-comment",
-                          kind: "comment",
-                          start: 0,
-                          end: Math.round(Math.max(3, duration || 10) * 10) / 10,
-                          text: "พิมพ์คอมเมนต์ที่จะตอบ *ตรงนี้*",
-                          small: "ชื่อคนคอมเมนต์",
-                        }
-                      : {
-                          id: "ti-title",
-                          kind: "title",
-                          start: 0,
-                          end: 2.8,
-                          text: "หัวข้อคลิป *สั้นๆ*",
-                        },
-                    {
-                      id: "ti-end",
-                      kind: "end",
-                      start: Math.round(end * 10) / 10,
-                      end: Math.round((end + 2.5) * 10) / 10,
-                      text: "ติดตามได้ที่ *OneRun*",
-                      foot: "กดติดตามเพื่อไม่พลาดคลิปใหม่",
-                    },
-                  ]);
-                }
-              }}
+              onSelect={pickStyle}
             />
           )}
-          {tab === "styles" && (cardsTemplate || templateItems.length > 0) && (
-            <div className="mt-4">
+          {tab === "templates" && (cardsTemplate || templateItems.length > 0) && (
+            <div className="mb-5">
               <TemplateItemsPanel
                 items={templateItems}
                 onChange={setTemplateItems}
@@ -4026,6 +4030,16 @@ function Studio() {
             </div>
           )}
 
+          {tab === "templates" && (
+            <StylePicker
+              templatesOnly
+              activeId={style.id}
+              activeStyle={style}
+              language={languages[0] ?? "th"}
+              onChange={changeGlobalStyle}
+              onSelect={pickStyle}
+            />
+          )}
           {tab === "customize" && (
             <div className="space-y-5">
               <StyleControls
@@ -5023,7 +5037,7 @@ function Studio() {
             selectedPlainSticker != null)
         }
         aria-label="เมนูเครื่องมือ"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-6 border-t border-border bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-7 border-t border-border bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
         {SECTIONS.map(({ id, short, tab: target, icon: Icon }) => {
           const current = sectionOf(tab) === id;
@@ -5036,7 +5050,7 @@ function Studio() {
                 if (!current) setTab(target);
               }}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 text-[11px]",
+                "flex min-w-0 flex-col items-center justify-center gap-1 text-[10px] sm:text-[11px]",
                 current ? "font-semibold text-primary" : "text-muted-foreground",
               )}
             >

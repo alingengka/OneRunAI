@@ -26,6 +26,8 @@ type Props = {
   onSelect: (style: CaptionStyle) => void;
   onChange: (patch: Partial<CaptionStyle>) => void;
   language?: string;
+  /** the Template menu: only the templates, no style tabs */
+  templatesOnly?: boolean;
 };
 
 const strokeWidth = { none: 0, small: 1, medium: 2, large: 3 } as const;
@@ -154,9 +156,18 @@ function AnimationCard({
   );
 }
 
-export function StylePicker({ activeId, activeStyle, onSelect, onChange, language }: Props) {
+export function StylePicker({
+  activeId,
+  activeStyle,
+  onSelect,
+  onChange,
+  language,
+  templatesOnly,
+}: Props) {
   const fromTemplate = templateOf(activeStyle);
-  const [mode, setMode] = useState<Mode>(fromTemplate ? "templates" : "fixed");
+  const [pickedMode, setMode] = useState<Mode>("fixed");
+  // templates have their own menu; the Style menu keeps the plain styles
+  const mode: Mode = templatesOnly ? "templates" : pickedMode;
   const [lookId, setLookId] = useState(fromTemplate?.look ?? templateLooks[0]!.id);
   const look = lookById(lookId);
   const pickLook = (id: string) => {
@@ -181,36 +192,37 @@ export function StylePicker({ activeId, activeStyle, onSelect, onChange, languag
 
   return (
     <div className="space-y-5 pb-3">
-      <div
-        className="grid grid-cols-4 border-b border-border"
-        role="tablist"
-        aria-label="หมวดสไตล์"
-      >
-        {(
-          [
-            ["templates", "เทมเพลต"],
-            ["fixed", "สไตล์คงที่"],
-            ["animation", "อนิเมชัน"],
-            ["mine", "ของฉัน"],
-          ] as const
-        ).map(([key, label]) => (
-          <Button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={mode === key}
-            variant="ghost"
-            onClick={() => setMode(key)}
-            className={cn(
-              "relative h-11 rounded-none px-2 text-xs text-muted-foreground shadow-none sm:text-sm",
-              mode === key &&
-                "text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-primary",
-            )}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
+      {!templatesOnly && (
+        <div
+          className="grid grid-cols-3 border-b border-border"
+          role="tablist"
+          aria-label="หมวดสไตล์"
+        >
+          {(
+            [
+              ["fixed", "สไตล์คงที่"],
+              ["animation", "อนิเมชัน"],
+              ["mine", "ของฉัน"],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={mode === key}
+              variant="ghost"
+              onClick={() => setMode(key)}
+              className={cn(
+                "relative h-11 rounded-none px-2 text-xs text-muted-foreground shadow-none sm:text-sm",
+                mode === key &&
+                  "text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-primary",
+              )}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {mode === "animation" && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-secondary/50 p-2.5">
