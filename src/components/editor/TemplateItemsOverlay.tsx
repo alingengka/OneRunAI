@@ -12,6 +12,7 @@ import {
   drawTemplateItems,
   hasChrome,
   isMovable,
+  itemOffset,
   loadTemplateImages,
   itemsAt,
   loadTemplateFont,
@@ -143,7 +144,8 @@ export function TemplateItemsOverlay({
       const start = (item: TemplateItem, mode: Drag["mode"]) => {
         const box = placedBounds(item, w, h, theme);
         if (!box) return false;
-        const orig = { dx: item.dx ?? 0, dy: item.dy ?? 0, scale: item.scale ?? 1 };
+        // from where it is now, also when it was moved off the face by itself
+        const orig = itemOffset(item, w, h, theme);
         if (item.id !== live.current.selected) select.current(item.id);
         setDrag({
           id: item.id,

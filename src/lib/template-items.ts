@@ -84,6 +84,10 @@ export type TemplateTheme = {
   light: string;
   dark: string;
   font: string;
+  /** where the head is (fractions of the frame): labels move off it */
+  face?: { x0: number; y0: number; x1: number; y1: number } | undefined;
+  /** where the captions are (fractions of the height): labels moved off the face avoid it too */
+  avoid?: { y0: number; y1: number } | undefined;
   /**
    * explain: cards build word by word with a highlighter bar under accent
    * words (Explainer); podcast (default): the big words pop in boxed.
@@ -1885,7 +1889,8 @@ export function itemBounds(
   theme: TemplateTheme,
 ): Box | null {
   const { dx: _dx, dy: _dy, scale: _scale, ...shape } = item;
-  const key = JSON.stringify([shape, w, h, theme]);
+  const { face: _face, avoid: _avoid, ...look } = theme;
+  const key = JSON.stringify([shape, w, h, look]);
   if (boundsCache.has(key)) return boundsCache.get(key)!;
   const k = Math.min(1, 320 / h);
   const cw = Math.max(1, Math.round(w * k));
@@ -1925,10 +1930,64 @@ export function placedBounds(
 ): Box | null {
   const b = itemBounds(item, w, h, theme);
   if (!b) return null;
-  const s = item.scale ?? 1;
-  const cx = b.x + b.w / 2 + (item.dx ?? 0) * w;
-  const cy = b.y + b.h / 2 + (item.dy ?? 0) * h;
+  const off = itemOffset(item, w, h, theme);
+  const s = off.scale;
+  const cx = b.x + b.w / 2 + off.dx * w;
+  const cy = b.y + b.h / 2 + off.dy * h;
   return { x: cx - (b.w * s) / 2, y: cy - (b.h * s) / 2, w: b.w * s, h: b.h * s };
+}
+
+/**
+ * Where an item sits: where the person put it, or (never moved by hand) its
+ * own place, shifted up or down off the face when it would cover it.
+ */
+export function itemOffset(
+  item: TemplateItem,
+  w: number,
+  h: number,
+  theme: TemplateTheme,
+): { dx: number; dy: number; scale: number } {
+  const scale = item.scale ?? 1;
+  if (item.dx !== undefined || item.dy !== undefined)
+    return { dx: item.dx ?? 0, dy: item.dy ?? 0, scale };
+  const face = theme.face;
+  if (!face || !isMovable(item, theme)) return { dx: 0, dy: 0, scale };
+  const b = itemBounds(item, w, h, theme);
+  if (!b) return { dx: 0, dy: 0, scale };
+  const m = 0.02 * h;
+  const fx0 = face.x0 * w - m;
+  const fx1 = face.x1 * w + m;
+  const fy0 = face.y0 * h - m;
+  const fy1 = face.y1 * h + m;
+  // try at its own size, then a little smaller: up, down, left or right of the face
+  for (const s of [scale, scale * 0.8, scale * 0.65]) {
+    const bw = b.w * s;
+    const bh = b.h * s;
+    const bx = b.x + b.w / 2 - bw / 2;
+    const by = b.y + b.h / 2 - bh / 2;
+    const ix = Math.max(0, Math.min(bx + bw, fx1) - Math.max(bx, fx0));
+    const iy = Math.max(0, Math.min(by + bh, fy1) - Math.max(by, fy0));
+    if (ix * iy < 0.1 * bw * bh) return { dx: 0, dy: 0, scale: s };
+    const inY = (y: number) => {
+      if (y < 0.03 * h || y + bh > 0.97 * h) return false;
+      const cap = theme.avoid;
+      return !cap || y + bh <= cap.y0 * h || y >= cap.y1 * h;
+    };
+    const inX = (x: number) => x >= 0.02 * w && x + bw <= 0.98 * w;
+    const band = theme.avoid;
+    // off the face vertically: above or below it, or just above / below the captions
+    const offFace = (y: number) => y + bh <= fy0 || y >= fy1 || ix === 0;
+    const ys = [fy0 - bh, fy1, ...(band ? [band.y0 * h - bh, band.y1 * h] : [])];
+    const moves = [
+      ...ys.filter((y) => inY(y) && offFace(y)).map((y) => ({ dx: 0, dy: y - by })),
+      ...[fx0 - bw, fx1].filter(inX).map((x) => ({ dx: x - bx, dy: 0 })),
+    ];
+    if (moves.length) {
+      const best = moves.sort((a, c) => Math.hypot(a.dx, a.dy) - Math.hypot(c.dx, c.dy))[0]!;
+      return { dx: best.dx / w, dy: best.dy / h, scale: s };
+    }
+  }
+  return { dx: 0, dy: 0, scale };
 }
 
 function drawItem(
@@ -1940,15 +1999,16 @@ function drawItem(
   time: number,
 ) {
   ctx.save();
-  const moved = (item.dx ?? 0) !== 0 || (item.dy ?? 0) !== 0 || (item.scale ?? 1) !== 1;
+  const off = itemOffset(item, w, h, theme);
+  const moved = off.dx !== 0 || off.dy !== 0 || off.scale !== 1;
   const fullScreen = item.kind === "rank" && time < item.start + RANK_CARD;
   if (moved && !fullScreen && isMovable(item, theme)) {
     const b = itemBounds(item, w, h, theme);
     if (b) {
       const cx = b.x + b.w / 2;
       const cy = b.y + b.h / 2;
-      const s = item.scale ?? 1;
-      ctx.translate(cx + (item.dx ?? 0) * w, cy + (item.dy ?? 0) * h);
+      const s = off.scale;
+      ctx.translate(cx + off.dx * w, cy + off.dy * h);
       ctx.scale(s, s);
       ctx.translate(-cx, -cy);
     }
@@ -1988,6 +2048,17 @@ export function videoBoxAt(
   items: TemplateItem[],
   time: number,
 ): VideoBox | null {
+  const box = layoutBox(theme, items, time);
+  if (!box || !theme.face) return box;
+  // keep the face in the middle of the box (as far as the picture allows)
+  const dh = Math.max(box.w, box.h);
+  if (dh - box.h < 0.001) return box;
+  const faceCy = (theme.face.y0 + theme.face.y1) / 2;
+  const focusY = (box.h / 2 - faceCy * dh) / (box.h - dh);
+  return { ...box, focusY: Math.max(0, Math.min(1, focusY)) };
+}
+
+function layoutBox(theme: TemplateTheme, items: TemplateItem[], time: number): VideoBox | null {
   if (theme.variant === "tierlist")
     return { x: 0, y: 0, w: 1, h: TIER_TOP, focusY: 0.35, radius: 0, bg: "#0F0F10" };
   if (theme.variant === "editorial")

@@ -41,6 +41,14 @@ type Props = {
   kinds: TemplateItemKind[];
   /** the card picked on the timeline: highlighted and scrolled into view */
   selectedId?: string | null | undefined;
+  /** keep labels off the face: the switch and whether a face was found */
+  face?:
+    | {
+        status: "idle" | "looking" | "found" | "none";
+        on: boolean;
+        onChange: (on: boolean) => void;
+      }
+    | undefined;
 };
 
 const TONES: { value: CardTone; label: string }[] = [
@@ -217,6 +225,7 @@ export function TemplateItemsPanel({
   onSuggest,
   kinds,
   selectedId,
+  face,
 }: Props) {
   const [thinking, setThinking] = useState(false);
   const picked = useRef<HTMLElement | null>(null);
@@ -266,6 +275,30 @@ export function TemplateItemsPanel({
           สร้างซับก่อน แล้ว AI จะเลือกคำสำคัญมาทำการ์ดให้
         </p>
       )}
+      {face && (
+        <label className="flex items-start gap-2 rounded-md border border-border bg-card p-2.5 text-xs">
+          <input
+            type="checkbox"
+            checked={face.on}
+            onChange={(e) => face.onChange(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-primary"
+          />
+          <span className="space-y-0.5">
+            <span className="block font-semibold">หลบหน้าอัตโนมัติ</span>
+            <span className="block text-muted-foreground">
+              {!face.on
+                ? "ปิดอยู่ ป้ายจะอยู่ตำแหน่งเดิมของเทมเพลต"
+                : face.status === "looking"
+                  ? "กำลังหาใบหน้าในคลิป…"
+                  : face.status === "found"
+                    ? "เจอใบหน้าแล้ว ป้ายและซับที่บังหน้าจะย้ายหลบเอง ชิ้นที่ลากเองจะอยู่ที่เดิม"
+                    : face.status === "none"
+                      ? "ไม่เจอใบหน้าในคลิปนี้ ป้ายอยู่ตำแหน่งเดิม"
+                      : "จะหาใบหน้าเมื่อมีคลิป"}
+            </span>
+          </span>
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {kinds.map((kind) => (
           <Button
@@ -308,15 +341,17 @@ export function TemplateItemsPanel({
                   }
                 />
               </Button>
-              {(item.dx || item.dy || (item.scale ?? 1) !== 1) && (
+              {(item.dx !== undefined || item.dy !== undefined || (item.scale ?? 1) !== 1) && (
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
                   className="h-7 w-7"
-                  aria-label="คืนตำแหน่งและขนาดเดิม"
-                  title="คืนตำแหน่งและขนาดเดิม"
-                  onClick={() => update(item.id, { dx: 0, dy: 0, scale: 1 })}
+                  aria-label="คืนตำแหน่งและขนาดเดิม (หลบหน้าอัตโนมัติ)"
+                  title="คืนตำแหน่งและขนาดเดิม (หลบหน้าอัตโนมัติ)"
+                  onClick={() =>
+                    update(item.id, { dx: undefined, dy: undefined, scale: undefined })
+                  }
                 >
                   <RotateCcw />
                 </Button>

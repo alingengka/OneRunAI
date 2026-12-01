@@ -221,6 +221,7 @@ import {
 import { suggestTemplateCards } from "@/lib/template-ai.functions";
 import { lookById, TEMPLATE_KINDS, templateById, templateOf, templateTheme } from "@/lib/templates";
 import { safeLocalStorage } from "@/lib/safe-storage";
+import { findFaceZone, type FaceZone } from "@/lib/face-zone";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
@@ -499,9 +500,37 @@ function Studio() {
   const cardsTemplate = activeTemplate ? !!templateById(activeTemplate.template)?.cards : false;
   const templateLookId = activeTemplate?.look ?? "butter";
   const templateId = cardsTemplate ? activeTemplate!.template : "podcast";
+  /** where the head is in this clip (found on the device), for labels to keep off it */
+  const [faceZone, setFaceZone] = useState<FaceZone | null>(null);
+  const [faceStatus, setFaceStatus] = useState<"idle" | "looking" | "found" | "none">("idle");
+  const [avoidFace, setAvoidFace] = useState(() => {
+    try {
+      return safeLocalStorage().getItem("onerun-avoid-face") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const toggleAvoidFace = (on: boolean) => {
+    setAvoidFace(on);
+    try {
+      safeLocalStorage().setItem("onerun-avoid-face", on ? "on" : "off");
+    } catch {
+      /* the choice just lasts this visit */
+    }
+  };
+  const captionBand = useMemo(
+    () => ({
+      y0: Math.max(0, (style.posY - style.size * 1.4) / 100),
+      y1: Math.min(1, (style.posY + style.size * 1.4) / 100),
+    }),
+    [style.posY, style.size],
+  );
   const itemsTheme = useMemo(
-    () => templateTheme(lookById(templateLookId), templateId),
-    [templateLookId, templateId],
+    () => ({
+      ...templateTheme(lookById(templateLookId), templateId),
+      ...(avoidFace && faceZone ? { face: faceZone, avoid: captionBand } : {}),
+    }),
+    [templateLookId, templateId, avoidFace, faceZone, captionBand],
   );
   const stackOn = cardsTemplate && !!templateById(templateId)?.stack;
   const stackOptions = useMemo(
@@ -3096,6 +3125,53 @@ function Studio() {
   };
 
   /** AI title, big-word cards and end card from the captions; name labels stay. */
+  // Find the face once per clip, when a template is in use (the detector loads then).
+  const faceForRef = useRef("");
+  const faceMovedCaptionsRef = useRef("");
+  useEffect(() => {
+    if (!cardsTemplate || !avoidFace || !previewSrc || !(duration > 0)) return;
+    if (faceForRef.current === previewSrc) return;
+    const src = previewSrc;
+    faceForRef.current = src;
+    setFaceZone(null);
+    setFaceStatus("looking");
+    // the answer counts only if it is still the same clip (a re-render must not drop it)
+    findFaceZone(src, duration).then(
+      (zone) => {
+        if (faceForRef.current !== src) return;
+        setFaceZone(zone);
+        setFaceStatus(zone ? "found" : "none");
+      },
+      () => {
+        if (faceForRef.current !== src) return;
+        // the detector could not load (offline, blocked): try again next time
+        faceForRef.current = "";
+        setFaceStatus("none");
+      },
+    );
+  }, [cardsTemplate, avoidFace, previewSrc, duration]);
+  // Captions sitting on the face move under the chin, once per clip.
+  useEffect(() => {
+    if (!avoidFace || !faceZone || !cardsTemplate || !previewSrc) return;
+    if (faceMovedCaptionsRef.current === previewSrc) return;
+    faceMovedCaptionsRef.current = previewSrc;
+    const top = style.posY - style.size * 1.2;
+    const bottom = style.posY + style.size * 1.2;
+    if (bottom > faceZone.y0 * 100 && top < faceZone.y1 * 100) {
+      const posY = Math.min(88, Math.round(faceZone.y1 * 100 + style.size * 1.4));
+      changeGlobalStyle({ posY });
+      toast.message("ย้ายซับลงมาใต้คางแล้ว ไม่ให้บังหน้า (กด ⌘Z เพื่อย้อน)");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faceZone, avoidFace, cardsTemplate, previewSrc]);
+  useEffect(() => {
+    if (!videoUrl) {
+      setFaceZone(null);
+      setFaceStatus("idle");
+      faceForRef.current = "";
+    }
+  }, [videoUrl]);
+
   /** A still of the clip for the template samples, taken when the Template menu opens. */
   const [sampleFrame, setSampleFrame] = useState<HTMLCanvasElement | null>(null);
   useEffect(() => {
@@ -4151,6 +4227,7 @@ function Studio() {
                 onSuggest={groups.length ? suggestCards : undefined}
                 kinds={TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!}
                 selectedId={selectedTemplateItem}
+                face={{ status: faceStatus, on: avoidFace, onChange: toggleAvoidFace }}
               />
             </div>
           )}
