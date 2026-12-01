@@ -64,6 +64,8 @@ export type TemplateItem = {
   /** screen (Split Tutorial): the screenshot (a small data URL) and its badge */
   image?: string | undefined;
   mark?: "check" | "x" | undefined;
+  /** Daily Diary title: the gold sun (Edit Center's default) or pink bows */
+  deco?: "sun" | "bow" | undefined;
   /** colours picked by hand; unset = the template's own */
   colors?: ItemColors | undefined;
   /** moved by hand on the preview: offset as a fraction of the frame, and size */
@@ -1349,7 +1351,122 @@ function softText(
   ctx.restore();
 }
 
-/** Daily Diary opening title: "my day" pill, a bold line between bows, a handwriting line. */
+/** Gold sun sticker (16 rays, radial gold), centred on (cx, cy), `size` across. */
+function sun(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
+  const k = size / 100;
+  ctx.save();
+  ctx.translate(cx - 50 * k, cy - 50 * k);
+  ctx.scale(k, k);
+  ctx.shadowColor = "rgba(0,0,0,0.22)";
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
+  const g = ctx.createRadialGradient(45, 40, 0, 45, 40, 60);
+  g.addColorStop(0, "#FFF6C2");
+  g.addColorStop(0.55, "#F3C24F");
+  g.addColorStop(1, "#C8891F");
+  ctx.fillStyle = g;
+  for (let i = 0; i < 16; i++) {
+    ctx.save();
+    ctx.translate(50, 50);
+    ctx.rotate((i * 22.5 * Math.PI) / 180);
+    ctx.beginPath();
+    ctx.moveTo(0, (i % 2 ? 12 : 2) - 50);
+    ctx.lineTo(3.5, -20);
+    ctx.lineTo(-3.5, -20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.beginPath();
+  ctx.arc(50, 50, 21, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Daily Diary opening title, Edit Center's default: a gold sun, "my day",
+ * then the hook in quotes, soft lilac with a white glow; it fades in.
+ */
+function drawDiarySun(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  item: TemplateItem,
+  theme: TemplateTheme,
+  time: number,
+) {
+  const u = h / 1920;
+  const local = time - item.start;
+  const inT = easeOut(local / 0.9);
+  const outT = clamp01((item.end - time) / 0.3);
+  const cx = w / 2;
+  const big = item.text.replace(/\*/g, "").trim();
+  const fs = Math.max(64, Math.min(104, 1500 / Math.max(8, [...big].length))) * u;
+  let y = 120 * u;
+  ctx.save();
+  ctx.globalAlpha = Math.min(inT, outT);
+  ctx.translate(0, (1 - inT) * 16 * u);
+  sun(ctx, cx, y + 75 * u, 150 * u);
+  y += 154 * u;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const k1 = (text: string) => {
+    ctx.save();
+    ctx.font = `400 ${44 * u}px ${withFallback("'Inter'", theme)}`;
+    ctx.shadowColor = "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = 3 * u;
+    ctx.shadowOffsetY = 1 * u;
+    ctx.fillStyle = T("#FFFFFF");
+    ctx.fillText(text, cx, y + 27.5 * u, w - 120 * u);
+    ctx.restore();
+    y += 55 * u;
+  };
+  k1((item.small || "my day").replace(/\*/g, ""));
+  // the hook in quotes, wrapped if it is long
+  const quoted = `\u2018${big}\u2019`;
+  ctx.font = `400 ${fs}px ${theme.font}`;
+  const words = quoted.split(/\s+/);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > w - 120 * u) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  const size = Math.min(
+    fs,
+    ...lines.map((l) => fitText(ctx, l, (s) => `400 ${s}px ${theme.font}`, fs, w - 120 * u)),
+  );
+  ctx.font = `400 ${size}px ${theme.font}`;
+  const color = item.colors?.accent || "#F8DDF6";
+  y += 4 * u;
+  for (const l of lines) {
+    const ly = y + (size * 1.18) / 2;
+    ctx.save();
+    // white glow, a lilac edge and a soft drop, as Edit Center's text-shadow
+    ctx.shadowColor = "rgba(255,255,255,0.55)";
+    ctx.shadowBlur = 24 * u;
+    ctx.fillStyle = color;
+    ctx.fillText(l, cx, ly);
+    ctx.shadowColor = "rgba(0,0,0,0.28)";
+    ctx.shadowBlur = 5 * u;
+    ctx.shadowOffsetY = 2 * u;
+    ctx.fillText(l, cx, ly);
+    ctx.shadowColor = "rgba(120,80,140,0.7)";
+    ctx.shadowBlur = 2 * u;
+    ctx.shadowOffsetY = 0;
+    ctx.fillText(l, cx, ly);
+    ctx.restore();
+    y += size * 1.18;
+  }
+  if (item.foot) k1(item.foot.replace(/\*/g, ""));
+  ctx.restore();
+}
+
+/** Daily Diary opening title, bow version: "my day" pill, a bold line between bows, a handwriting line. */
 function drawDiaryTitle(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -2454,8 +2571,10 @@ function drawItemShape(
     drawEditorialCard(ctx, w, h, item, theme, time);
   else if (diary && (item.kind === "end" || item.kind === "chapter"))
     drawChapter(ctx, w, h, item, theme, time);
-  else if (diary && item.kind === "title") drawDiaryTitle(ctx, w, h, item, theme, time);
-  else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
+  else if (diary && item.kind === "title") {
+    if (item.deco === "bow") drawDiaryTitle(ctx, w, h, item, theme, time);
+    else drawDiarySun(ctx, w, h, item, theme, time);
+  } else if (item.kind === "card" || item.kind === "end") drawCard(ctx, w, h, item, theme, time);
   else if (item.kind === "title") drawTitle(ctx, w, h, item, theme, time);
   else if (item.kind === "chapter") drawChapter(ctx, w, h, item, theme, time);
   else if (item.kind === "head") drawHead(ctx, w, h, item, theme, time);

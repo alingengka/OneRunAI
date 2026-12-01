@@ -518,6 +518,32 @@ export function TemplateItemsPanel({
             </div>
           )}
 
+          {item.kind === "title" && kinds.includes("chapter") && (
+            <div className="flex gap-1" role="radiogroup" aria-label="แบบหัวคลิป">
+              {(
+                [
+                  ["sun", "☀️ พระอาทิตย์"],
+                  ["bow", "🎀 โบว์"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={(item.deco ?? "sun") === value}
+                  onClick={() => update(item.id, { deco: value })}
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-xs",
+                    (item.deco ?? "sun") === value
+                      ? "border-primary bg-primary/10"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {item.kind === "tier" && (
             <div className="flex gap-1" role="radiogroup" aria-label="แถวอันดับ">
               {(["S", "A", "B", "C", "D"] as const).map((k) => (
