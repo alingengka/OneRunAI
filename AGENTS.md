@@ -63,6 +63,8 @@ bun run guard:media      # = bun run scripts/media-guard.ts
     (ถ้าเขียนเสียงไม่ได้ต้องโยน `AUDIO_LOST` ให้แอปไปใช้การส่งออกอีกวิธี ห้ามบันทึกไฟล์เงียบ)
   - "Canvas has no frame" กลางการส่งออก → ต้องกู้ตัวเองแล้วได้ 1080p เฟรมครบ
   - ตัวถอดรหัสหยุดให้ภาพกลางคลิป → ภาพต้องไม่ค้าง (ทุกคลิปทดสอบถูกตรวจ "ภาพค้างนิ่ง" ด้วย)
+  - Safari ให้ค่าเสียง AAC ห่อมาใน ES descriptor (ไม่ใช่ 2 ไบต์แบบ Chrome) → ไฟล์ต้องเล่นมีเสียง
+    (ค่าเสียง AAC ทุกทางต้องผ่าน `aacAudioSpecificConfig` ก่อนเขียนลงไฟล์)
 - ทุก pull request เข้า main รัน typecheck, unit tests และ `guard:lao --layout-only` อัตโนมัติ
   (`.github/workflows/guards.yml`) ถ้าไม่ผ่าน **ห้าม merge**
 - `guard:media` ยังรันบนเครื่อง GitHub ไม่ได้ (ช้าเกินจนหมดเวลา) จึง **ต้องรันเองให้ผ่านทั้งชุด

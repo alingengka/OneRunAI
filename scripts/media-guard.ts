@@ -55,6 +55,11 @@ type Fixture = {
    * export showed one still picture for the whole clip)
    */
   readerGaps?: boolean;
+  /**
+   * the AAC config arrives wrapped in an ES descriptor, as from Safari's
+   * AudioEncoder (Safari exports played silent everywhere)
+   */
+  safariAacConfig?: boolean;
 };
 
 /** Real Lao speech, so the editor finds speech to keep (a steady tone has none). */
@@ -220,6 +225,7 @@ function makeFixtures(): Fixture[] {
     { name: "ตัวเข้ารหัส AAC ของเครื่องไม่เขียนเสียง", file: hd, silentAacEncoder: true },
     { name: "หน่วยความจำ canvas เต็มกลางการส่งออก", file: hd, canvasHiccup: true },
     { name: "ตัวถอดรหัสหยุดให้ภาพกลางคลิป", file: hd, readerGaps: true },
+    { name: "ค่าเสียง AAC แบบ Safari", file: hd, safariAacConfig: true },
   ];
 }
 
@@ -448,7 +454,17 @@ async function run(browser: Browser, fixture: Fixture, mode: Mode, proxy: boolea
       (window as unknown as Record<string, unknown>)["__FRAME_READER_GAPS"] = true;
     });
   }
-  if (fixture.silentAacEncoder || fixture.canvasHiccup || fixture.readerGaps) {
+  if (fixture.safariAacConfig) {
+    await page.addInitScript(() => {
+      (window as unknown as Record<string, unknown>)["__SAFARI_AAC_CONFIG"] = true;
+    });
+  }
+  if (
+    fixture.silentAacEncoder ||
+    fixture.canvasHiccup ||
+    fixture.readerGaps ||
+    fixture.safariAacConfig
+  ) {
     await page.reload({ waitUntil: "load" });
     await page.waitForFunction(
       () => !!(window as unknown as { __shortcutState?: unknown }).__shortcutState,
