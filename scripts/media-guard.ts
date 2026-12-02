@@ -50,6 +50,11 @@ type Fixture = {
    * with "Canvas has no frame" (seen on customers' iPhones)
    */
   canvasHiccup?: boolean;
+  /**
+   * the in-order decoder gives one picture, then none (a customer's iPhone
+   * export showed one still picture for the whole clip)
+   */
+  readerGaps?: boolean;
 };
 
 /** Real Lao speech, so the editor finds speech to keep (a steady tone has none). */
@@ -214,6 +219,7 @@ function makeFixtures(): Fixture[] {
     { name: "ส่งออกซ้ำ 3 รอบ", file: hd, repeat: 3 },
     { name: "ตัวเข้ารหัส AAC ของเครื่องไม่เขียนเสียง", file: hd, silentAacEncoder: true },
     { name: "หน่วยความจำ canvas เต็มกลางการส่งออก", file: hd, canvasHiccup: true },
+    { name: "ตัวถอดรหัสหยุดให้ภาพกลางคลิป", file: hd, readerGaps: true },
   ];
 }
 
@@ -373,10 +379,23 @@ function inspect(file: string) {
   const openingBlack = [...lumaLog.matchAll(/YAVG=([\d.]+)/g)].filter(
     (m) => Number(m[1]) < 20,
   ).length;
+  // The test clips move every frame: a picture that stays put is a frozen
+  // export. (The opening may hold the first real picture over black frames.)
+  const freezeLog = execFileSync("sh", [
+    "-c",
+    `ffmpeg -hide_banner -i "${file}" -an -vf "freezedetect=n=0.001:d=0.4" -f null - 2>&1 || true`,
+  ]).toString();
+  const starts = [...freezeLog.matchAll(/freeze_start: ([\d.]+)/g)].map((m) => Number(m[1]));
+  const ends = [...freezeLog.matchAll(/freeze_end: ([\d.]+)/g)].map((m) => Number(m[1]));
+  const frozen = Math.max(
+    0,
+    ...starts.map((start, k) => (start < 1 ? 0 : (ends[k] ?? start + 99) - start)),
+  );
   return {
     width: video?.width ?? 0,
     height: video?.height ?? 0,
     frames: Number(video?.nb_frames ?? 0),
+    frozen,
     hasAudio,
     audioCodec,
     volume,
@@ -424,7 +443,12 @@ async function run(browser: Browser, fixture: Fixture, mode: Mode, proxy: boolea
       });
     });
   }
-  if (fixture.silentAacEncoder || fixture.canvasHiccup) {
+  if (fixture.readerGaps) {
+    await page.addInitScript(() => {
+      (window as unknown as Record<string, unknown>)["__FRAME_READER_GAPS"] = true;
+    });
+  }
+  if (fixture.silentAacEncoder || fixture.canvasHiccup || fixture.readerGaps) {
     await page.reload({ waitUntil: "load" });
     await page.waitForFunction(
       () => !!(window as unknown as { __shortcutState?: unknown }).__shortcutState,
@@ -556,6 +580,8 @@ async function run(browser: Browser, fixture: Fixture, mode: Mode, proxy: boolea
       else if (r.audioCodec !== "aac")
         fail(`เสียงเป็น ${r.audioCodec} — iPhone เล่นแล้วไม่มีเสียง (ต้องเป็น aac)`);
       if (r.openingBlack > 0) fail(`ต้นคลิปมีเฟรมดำ ${r.openingBlack} เฟรม`);
+      if (r.frozen > 0)
+        fail(`ภาพค้างนิ่ง ${r.frozen >= 99 ? "จนจบคลิป" : `${r.frozen.toFixed(1)} วินาที`}`);
       const mine = failures
         .filter((f) => f.startsWith(label))
         .map((f) => f.slice(label.length + 2));
