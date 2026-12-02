@@ -1788,8 +1788,9 @@ function Studio() {
       setJob(null);
       setRendering(false);
       // Hand the sound back to the preview, finished or cancelled: the render
-      // may have left the page's audio in record mode on iPhone.
-      restoreAudioSession();
+      // may have left the page's audio in record mode on iPhone. The session
+      // still reads "playback" then, so it must be switched away and back.
+      restoreAudioSession({ force: true });
       const v = videoRef.current;
       if (v) {
         v.playbackRate = 1;
@@ -2646,6 +2647,10 @@ function Studio() {
       // ring/silent switch, and the preview played silent. A no-op once set.
       restoreAudioSession();
       seeker.flush();
+      // Pressed during the muted warm-up: iPhone treats muted video as
+      // background sound, which the silent switch mutes, and unmuting it
+      // while it runs can keep it that way. Start it again unmuted instead.
+      if (isPriming(v) && !v.paused) v.pause();
       v.muted = mutedRef.current; // the warm-up plays muted
       playIntentRef.current = true;
       setPlaying(true);
