@@ -31,15 +31,60 @@ export type TemplateItemKind =
   | "review";
 /** The lines of a card or keyword label that can be moved on their own. */
 export type LineKey = "small" | "text" | "foot";
+/** How a line comes in: the template's own way, or one the person picked. */
+export type LineAnim = "auto" | "none" | "fade" | "pop" | "up";
 export type LineOffset = {
   dx?: number | undefined;
   dy?: number | undefined;
   scale?: number | undefined;
+  /** seconds after the item starts before this line shows */
+  delay?: number | undefined;
+  anim?: LineAnim | undefined;
 };
 
 /** While measuring one line: draw only it, where it naturally sits. */
 let onlyLine: LineKey | null = null;
 let natural = false;
+/** The time being drawn, for lines with their own timing; null while measuring. */
+let lineTime: number | null = null;
+
+/** True when a line has its own timing or animation (the template's is then off for it). */
+export function ownLineTiming(item: TemplateItem, key: LineKey): boolean {
+  const o = item.parts?.[key];
+  return lineTime !== null && !!o && ((o.delay ?? 0) > 0 || (!!o.anim && o.anim !== "auto"));
+}
+
+const LINE_IN = 0.4;
+
+/** Hides a line until its delay, then brings it in its own way. False: do not draw it. */
+function lineEntrance(
+  ctx: CanvasRenderingContext2D,
+  item: TemplateItem,
+  key: LineKey,
+  cx: number,
+  cy: number,
+  h: number,
+): boolean {
+  const o = item.parts?.[key];
+  if (lineTime === null || !o || !ownLineTiming(item, key)) return true;
+  const local = lineTime - item.start - (o.delay ?? 0);
+  if (local < 0) return false;
+  // a delayed line on the template's own setting fades in
+  const anim = !o.anim || o.anim === "auto" ? "fade" : o.anim;
+  if (anim === "none") return true;
+  const p = clamp01(local / LINE_IN);
+  const t = easeOut(p);
+  ctx.globalAlpha *= anim === "pop" ? clamp01(p * 2.5) : t;
+  if (anim === "up") ctx.translate(0, (1 - t) * 0.045 * h);
+  if (anim === "pop") {
+    // overshoots a little, then settles
+    const s = 0.55 + 0.45 * t + Math.sin(p * Math.PI) * 0.12;
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    ctx.translate(-cx, -cy);
+  }
+  return true;
+}
 
 /** Draws one line of a card, moved and scaled about its own centre if the person moved it. */
 function partLine(
@@ -54,15 +99,13 @@ function partLine(
 ) {
   if (onlyLine && onlyLine !== key) return;
   const o = natural ? undefined : item.parts?.[key];
-  if (!o || (!o.dx && !o.dy && (o.scale ?? 1) === 1)) {
-    draw();
-    return;
-  }
   ctx.save();
-  ctx.translate(cx + (o.dx ?? 0) * w, cy + (o.dy ?? 0) * h);
-  ctx.scale(o.scale ?? 1, o.scale ?? 1);
-  ctx.translate(-cx, -cy);
-  draw();
+  if (o && (o.dx || o.dy || (o.scale ?? 1) !== 1)) {
+    ctx.translate(cx + (o.dx ?? 0) * w, cy + (o.dy ?? 0) * h);
+    ctx.scale(o.scale ?? 1, o.scale ?? 1);
+    ctx.translate(-cx, -cy);
+  }
+  if (natural || lineEntrance(ctx, item, key, cx, cy, h)) draw();
   ctx.restore();
 }
 
@@ -452,30 +495,36 @@ function drawCard(
     blockHeight(ctx, theme.font, item.foot ?? "", foot);
   let y = h / 2 - total / 2;
   const t = explain ? 1 : easeOut((time - item.start) / 0.35);
+  // a line with its own timing comes in its own way, not the card's
+  const tOf = (key: LineKey) => (ownLineTiming(item, key) ? 1 : t);
+  const styleOf = (key: LineKey, style: LineStyle): LineStyle =>
+    ownLineTiming(item, key) ? { ...style, reveal: undefined } : style;
   ctx.save();
-  ctx.globalAlpha = 0.35 + 0.65 * t;
   const smallH = blockHeight(ctx, theme.font, item.small ?? "", small);
   const smallY = y;
-  partLine(ctx, item, "small", w / 2, smallY + smallH / 2, w, h, () =>
-    drawLines(ctx, theme.font, item.small ?? "", w / 2, smallY, small),
-  );
+  partLine(ctx, item, "small", w / 2, smallY + smallH / 2, w, h, () => {
+    ctx.globalAlpha *= 0.35 + 0.65 * tOf("small");
+    drawLines(ctx, theme.font, item.small ?? "", w / 2, smallY, styleOf("small", small));
+  });
   y += smallH + gapTop;
   const bigH = blockHeight(ctx, theme.font, item.text, big);
-  const scale = 0.86 + 0.14 * t;
   const bigY = y;
   partLine(ctx, item, "text", w / 2, bigY + bigH / 2, w, h, () => {
+    const scale = 0.86 + 0.14 * tOf("text");
     ctx.save();
+    ctx.globalAlpha *= 0.35 + 0.65 * tOf("text");
     ctx.translate(w / 2, bigY + bigH / 2);
     ctx.scale(scale, scale);
-    drawLines(ctx, theme.font, item.text, 0, -bigH / 2, big);
+    drawLines(ctx, theme.font, item.text, 0, -bigH / 2, styleOf("text", big));
     ctx.restore();
   });
   y += bigH + gapFoot;
   const footH = blockHeight(ctx, theme.font, item.foot ?? "", foot);
   const footY = y;
-  partLine(ctx, item, "foot", w / 2, footY + footH / 2, w, h, () =>
-    drawLines(ctx, theme.font, item.foot ?? "", w / 2, footY, foot),
-  );
+  partLine(ctx, item, "foot", w / 2, footY + footH / 2, w, h, () => {
+    ctx.globalAlpha *= 0.35 + 0.65 * tOf("foot");
+    drawLines(ctx, theme.font, item.foot ?? "", w / 2, footY, styleOf("foot", foot));
+  });
   ctx.restore();
 }
 
@@ -2155,11 +2204,13 @@ function drawItem(
   }
   paint = item.colors ?? {};
   const own = item.colors?.accent ? { ...theme, accent: item.colors.accent } : theme;
+  lineTime = time;
   try {
     drawItemShape(ctx, w, h, item, own, time);
   } finally {
     paint = {};
     cardPart = "all";
+    lineTime = null;
   }
   ctx.restore();
 }

@@ -11,6 +11,7 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  Timer,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +24,9 @@ import {
   newItemId,
   type CardTone,
   type ItemColors,
+  type LineAnim,
+  type LineKey,
+  type LineOffset,
   type TemplateItem,
   type TemplateItemKind,
 } from "@/lib/template-items";
@@ -41,6 +45,8 @@ type Props = {
   kinds: TemplateItemKind[];
   /** the card picked on the timeline: highlighted and scrolled into view */
   selectedId?: string | null | undefined;
+  /** the lines of an item that can be timed one by one (cards: top, big, bottom) */
+  lineKeysOf?: ((item: TemplateItem) => LineKey[]) | undefined;
   /** keep labels off the face: the switch and whether a face was found */
   face?:
     | {
@@ -50,6 +56,23 @@ type Props = {
       }
     | undefined;
 };
+
+const LINE_LABELS: Record<LineKey, string> = {
+  small: "บรรทัดบน",
+  text: "คำใหญ่",
+  foot: "บรรทัดล่าง",
+};
+
+const ANIMS: { value: LineAnim; label: string }[] = [
+  { value: "auto", label: "ตามเทมเพลต" },
+  { value: "none", label: "ไม่มี" },
+  { value: "fade", label: "ค่อยๆ ขึ้น" },
+  { value: "pop", label: "เด้ง" },
+  { value: "up", label: "เลื่อนขึ้น" },
+];
+
+/** Seconds between lines for "one by one". */
+const STAGGER = 0.5;
 
 const TONES: { value: CardTone; label: string }[] = [
   { value: "light", label: "ขาว" },
@@ -226,6 +249,7 @@ export function TemplateItemsPanel({
   kinds,
   selectedId,
   face,
+  lineKeysOf,
 }: Props) {
   const [thinking, setThinking] = useState(false);
   const picked = useRef<HTMLElement | null>(null);
@@ -246,6 +270,20 @@ export function TemplateItemsPanel({
   };
   const update = (id: string, patch: Partial<TemplateItem>) =>
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  /** the item whose line timing is open */
+  const [timingOf, setTimingOf] = useState<string | null>(null);
+  /** Changes the timing of some lines, dropping what is back to the template's own. */
+  const setLines = (item: TemplateItem, patches: Partial<Record<LineKey, Partial<LineOffset>>>) => {
+    const parts: Partial<Record<LineKey, LineOffset>> = { ...item.parts };
+    for (const [key, patch] of Object.entries(patches) as [LineKey, Partial<LineOffset>][]) {
+      const next: LineOffset = { ...parts[key], ...patch };
+      if (!next.delay) delete next.delay;
+      if (!next.anim || next.anim === "auto") delete next.anim;
+      if (Object.values(next).some((v) => v !== undefined)) parts[key] = next;
+      else delete parts[key];
+    }
+    update(item.id, { parts: Object.keys(parts).length ? parts : undefined });
+  };
   const sorted = [...items].sort((a, b) => a.start - b.start);
 
   return (
@@ -341,6 +379,20 @@ export function TemplateItemsPanel({
                   }
                 />
               </Button>
+              {(lineKeysOf?.(item).length ?? 0) > 1 && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant={timingOf === item.id ? "secondary" : "ghost"}
+                  className="h-7 w-7"
+                  aria-label="จังหวะขึ้นของแต่ละบรรทัด"
+                  aria-expanded={timingOf === item.id}
+                  title="จังหวะขึ้นของแต่ละบรรทัด"
+                  onClick={() => setTimingOf(timingOf === item.id ? null : item.id)}
+                >
+                  <Timer />
+                </Button>
+              )}
               {(item.dx !== undefined ||
                 item.dy !== undefined ||
                 (item.scale ?? 1) !== 1 ||
@@ -729,6 +781,10 @@ export function TemplateItemsPanel({
             </div>
           )}
 
+          {timingOf === item.id && (lineKeysOf?.(item).length ?? 0) > 1 && (
+            <LineTiming item={item} keys={lineKeysOf!(item)} onChange={setLines} />
+          )}
+
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label className="space-y-1">
               <span className="text-muted-foreground">เริ่ม (วินาที)</span>
@@ -763,5 +819,89 @@ export function TemplateItemsPanel({
         </article>
       ))}
     </section>
+  );
+}
+
+/** When each line of a card comes in, and how. */
+function LineTiming({
+  item,
+  keys,
+  onChange,
+}: {
+  item: TemplateItem;
+  keys: LineKey[];
+  onChange: (item: TemplateItem, patches: Partial<Record<LineKey, Partial<LineOffset>>>) => void;
+}) {
+  const longest = Math.max(0, round(item.end - item.start - 0.3));
+  const all = (delayOf: (i: number) => number) =>
+    onChange(
+      item,
+      Object.fromEntries(
+        keys.map((key, i) => [key, { delay: Math.min(longest, round(delayOf(i))) }]),
+      ),
+    );
+  return (
+    <div className="space-y-2.5 rounded-md border border-border bg-secondary/40 p-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-muted-foreground">จังหวะข้อความ</span>
+        <button
+          type="button"
+          onClick={() => all(() => 0)}
+          className="rounded-full border border-border px-2.5 py-0.5 text-xs"
+        >
+          ขึ้นพร้อมกัน
+        </button>
+        <button
+          type="button"
+          onClick={() => all((i) => i * STAGGER)}
+          className="rounded-full border border-border px-2.5 py-0.5 text-xs"
+        >
+          ทีละบรรทัด
+        </button>
+      </div>
+      {keys.map((key) => {
+        const part = item.parts?.[key];
+        const delay = part?.delay ?? 0;
+        const anim = part?.anim ?? "auto";
+        return (
+          <div key={key} className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-medium">{LINE_LABELS[key]}</span>
+              <span className="tabular-nums text-muted-foreground">
+                ขึ้นหลังเริ่ม {delay.toFixed(1)} วิ
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={longest}
+              step={0.1}
+              value={Math.min(delay, longest)}
+              aria-label={`${LINE_LABELS[key]}: ขึ้นหลังเริ่มกี่วินาที`}
+              onChange={(e) => onChange(item, { [key]: { delay: Number(e.target.value) } })}
+              className="w-full accent-primary"
+            />
+            <div className="flex flex-wrap gap-1">
+              {ANIMS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={anim === value}
+                  onClick={() => onChange(item, { [key]: { anim: value } })}
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[11px]",
+                    anim === value
+                      ? "border-primary bg-primary/10"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }

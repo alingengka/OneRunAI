@@ -215,6 +215,7 @@ import { TemplateItemsOverlay } from "@/components/editor/TemplateItemsOverlay";
 import { TemplateItemsPanel } from "@/components/editor/TemplateItemsPanel";
 import {
   ITEM_LABELS,
+  lineKeys,
   videoBoxAt,
   videoBoxCss,
   type TemplateItem,
@@ -4272,6 +4273,7 @@ function Studio() {
                 kinds={TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!}
                 selectedId={selectedTemplateItem}
                 face={{ status: faceStatus, on: avoidFace, onChange: toggleAvoidFace }}
+                lineKeysOf={(item) => lineKeys(item, itemsTheme)}
               />
             </div>
           )}
