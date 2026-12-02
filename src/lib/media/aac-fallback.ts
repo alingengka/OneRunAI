@@ -15,9 +15,11 @@ let registered = false;
 export async function encodeAacFallback(mix: AudioBuffer): Promise<CopiedAudio | null> {
   if (typeof WebAssembly === "undefined" || typeof Worker === "undefined") return null;
   try {
-    const { AudioBufferSource, BufferTarget, Mp4OutputFormat, Output, canEncodeAudio } =
-      await import("mediabunny");
-    if (!registered && !(await canEncodeAudio("aac"))) {
+    const { AudioBufferSource, BufferTarget, Mp4OutputFormat, Output } = await import("mediabunny");
+    // Always the WASM encoder here (Mediabunny tries registered encoders
+    // first): this runs when the browser's own AAC encoder is missing or
+    // wrote nothing (an iPhone that says it can encode AAC, then does not).
+    if (!registered) {
       const { registerAacEncoder } = await import("@mediabunny/aac-encoder");
       registerAacEncoder();
       registered = true;

@@ -57,6 +57,8 @@ export type WebCodecsExportResult = {
   frames: number;
   expectedDuration: number;
   audioCodec: "aac" | "opus" | "none";
+  /** how the sound got into the file (for support when a phone loses it) */
+  audioPath: "encoder" | "wasm-aac" | "recorded" | "copied" | "none";
   /** The clip's audio was copied as is (no AudioEncoder): no noise reduction or fades. */
   audioCopied: boolean;
   /** Sound effects were placed but this browser could not mix them into the file. */
@@ -827,6 +829,44 @@ export async function exportWebCodecsVideo(
     let videoPresented = false;
     const keyEvery = Math.round(fps * 2); // keyframe ทุก 2 วินาที เพื่อให้ seek ในไฟล์ผลลัพธ์ลื่น
     let lastYield = performance.now();
+    /**
+     * iPhone Safari caps the memory of all canvases on a page together; over
+     * it the output canvas loses its pixels and a frame made from it fails
+     * with "Canvas has no frame" (seen part way through customers' exports).
+     * Let the encoder finish the frame copies it holds, give the canvas's
+     * memory back, take it again, repaint and try once more, a few times.
+     */
+    let canvasRetries = 0;
+    const frameFromCanvas = async (timestamp: number, repaint: () => void) => {
+      for (;;) {
+        try {
+          return new VideoFrame(canvas, { timestamp, duration: Math.round(frameDurationUs) });
+        } catch (error) {
+          if (canvasRetries >= 3) {
+            throw new Error(
+              `CANVAS_MEMORY: หน่วยความจำภาพของเครื่องเต็ม ลองปิดแอปและแท็บอื่นแล้วรีโหลดหน้านี้ (${messageOf(error).slice(0, 120)})`,
+            );
+          }
+          canvasRetries++;
+          dbg(
+            `frame from canvas failed (${messageOf(error)}); freeing memory, try ${canvasRetries}`,
+          );
+          try {
+            await activeEncoder.flush();
+          } catch (flushError) {
+            encoderError ??= messageOf(flushError);
+          }
+          if (encoderError) await recover();
+          releaseCanvas(canvas);
+          await new Promise<void>((r) => window.setTimeout(r, 250 * canvasRetries));
+          canvas.width = width;
+          canvas.height = height;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          repaint();
+        }
+      }
+    };
     /** Paints one output frame from `image` and hands it to the encoder. */
     const emit = async (image: CanvasImageSource, time: number, seg: Segment) => {
       await brollTrack?.prepare(time);
@@ -835,7 +875,7 @@ export async function exportWebCodecsVideo(
       // VideoFrame copies it (the very first frames could come out blank).
       if (frameIndex < 15) isBlackPicture(canvas);
       const timestamp = Math.round(frameIndex * frameDurationUs);
-      const frame = new VideoFrame(canvas, { timestamp, duration: Math.round(frameDurationUs) });
+      const frame = await frameFromCanvas(timestamp, () => renderer.paint(image, time, seg));
       // The encoder copies the frame; this copy stays until its chunk is out.
       pending.push({ index: frameIndex, frame });
       try {
@@ -951,13 +991,21 @@ export async function exportWebCodecsVideo(
     encoder = null;
 
     // ---- เข้ารหัสเสียงที่เรนเดอร์ไว้ ----
+    // Count what really reaches the file: an encoder that fails inside its
+    // callback (or quietly writes nothing, seen on iPhones) used to leave an
+    // empty audio track, and the video played with no sound.
+    let audioChunks = 0;
+    let audioError: string | null = null;
     if (audioBuffer && audioPick) {
       const channels = Math.min(2, audioBuffer.numberOfChannels);
       const sampleRate = audioBuffer.sampleRate;
       audioEncoder = new AudioEncoder({
-        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+        output: (chunk, meta) => {
+          audioChunks++;
+          muxer.addAudioChunk(chunk, meta);
+        },
         error: (error) => {
-          throw new Error(`เข้ารหัสเสียงไม่สำเร็จ: ${error.message}`);
+          audioError = error.message || String(error);
         },
       });
       audioEncoder.configure(audioPick.config);
@@ -977,6 +1025,10 @@ export async function exportWebCodecsVideo(
           timestamp: Math.round((offset / sampleRate) * 1e6),
           data: planar,
         });
+        if (audioError) {
+          audioData.close();
+          break;
+        }
         audioEncoder.encode(audioData);
         audioData.close();
         if (audioEncoder.encodeQueueSize > 16) {
@@ -984,12 +1036,23 @@ export async function exportWebCodecsVideo(
             await new Promise<void>((r) => window.setTimeout(r, 4));
         }
       }
-      await audioEncoder.flush();
-      audioEncoder.close();
+      await audioEncoder.flush().catch((error: unknown) => {
+        audioError ??= error instanceof Error ? error.message : String(error);
+      });
+      if (audioEncoder.state !== "closed") audioEncoder.close();
       audioEncoder = null;
+      // the same AAC track, from the WASM encoder instead
+      if ((audioError || audioChunks === 0) && audioPick.mux === "aac") {
+        console.error("[export] audio encoder wrote nothing", audioError);
+        options.onStage?.("กำลังเตรียมเสียง…");
+        copied = await encodeAacFallback(audioBuffer);
+        options.onStage?.(null);
+        if (copied) wasmAac = true;
+      }
     }
 
     if (copied) {
+      audioChunks += copied.packets.length;
       copied.packets.forEach((packet, i) =>
         muxer.addAudioChunkRaw(
           packet.data,
@@ -1001,6 +1064,14 @@ export async function exportWebCodecsVideo(
       );
     }
 
+    // The clip has sound but none reached the file: never hand back a silent
+    // video as if it were fine; the editor retries another way.
+    if (audioBuffer && (audioPick || copied) && audioChunks === 0) {
+      throw new Error(`AUDIO_LOST: ไม่มีเสียงในไฟล์ที่ส่งออก (${audioError ?? "no audio data"})`);
+    }
+    if (audioBuffer && !audioPick && !copied) {
+      throw new Error("AUDIO_LOST: เครื่องนี้ใส่เสียงลงไฟล์ด้วยวิธีนี้ไม่ได้");
+    }
     muxer.finalize();
     const buffer = (muxer.target as ArrayBufferTarget).buffer;
     const blob = new Blob([buffer], { type: "video/mp4" });
@@ -1017,6 +1088,15 @@ export async function exportWebCodecsVideo(
       expectedDuration: total,
       audioCodec: audioBuffer && audioPick ? audioPick.mux : (copied?.codec ?? "none"),
       audioCopied: !!copied && !recordedMix && !wasmAac,
+      audioPath: wasmAac
+        ? "wasm-aac"
+        : recordedMix
+          ? "recorded"
+          : copied
+            ? "copied"
+            : audioBuffer && audioPick
+              ? "encoder"
+              : "none",
       soundsSkipped,
       videoCodec: videoConfig.codec,
       renderMs: performance.now() - started,
