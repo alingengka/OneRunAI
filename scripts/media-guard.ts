@@ -40,6 +40,11 @@ type Fixture = {
   sound?: boolean;
   /** export this many times in a row in the same page */
   repeat?: number;
+  /**
+   * a phone whose AAC encoder says yes, then writes nothing (a customer's
+   * iPhone exported videos with an empty sound track this way)
+   */
+  silentAacEncoder?: boolean;
 };
 
 /** Real Lao speech, so the editor finds speech to keep (a steady tone has none). */
@@ -202,6 +207,7 @@ function makeFixtures(): Fixture[] {
     { name: "เฟรมดำต้นคลิป", file: black },
     // a customer exporting again and again in one visit
     { name: "ส่งออกซ้ำ 3 รอบ", file: hd, repeat: 3 },
+    { name: "ตัวเข้ารหัส AAC ของเครื่องไม่เขียนเสียง", file: hd, silentAacEncoder: true },
   ];
 }
 
@@ -377,6 +383,30 @@ async function run(browser: Browser, fixture: Fixture, mode: Mode, proxy: boolea
   const label = `[${mode === "iphone" ? "iPhone Safari จำลอง" : "Chrome"}${proxy ? " + ไฟล์พรีวิว" : ""}] ${fixture.name}`;
   const fail = (why: string) => failures.push(`${label}: ${why}`);
   const page = await openEditor(browser, mode, proxy);
+  if (fixture.silentAacEncoder) {
+    await page.addInitScript(() => {
+      class SilentAac {
+        state = "unconfigured";
+        encodeQueueSize = 0;
+        configure() {
+          this.state = "configured";
+        }
+        encode() {}
+        async flush() {}
+        close() {
+          this.state = "closed";
+        }
+        static isConfigSupported = async (config: unknown) => ({ supported: true, config });
+      }
+      (window as unknown as Record<string, unknown>)["AudioEncoder"] = SilentAac;
+    });
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(
+      () => !!(window as unknown as { __shortcutState?: unknown }).__shortcutState,
+      undefined,
+      { timeout: 90_000 },
+    );
+  }
   try {
     await page.locator('input[type="file"]').first().setInputFiles(fixture.file);
     // ready to edit: the audio is analysed and (with a preview copy) the copy is made
