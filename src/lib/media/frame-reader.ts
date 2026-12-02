@@ -47,6 +47,10 @@ export async function openFrameReader(
     const made = new Set<HTMLCanvasElement | OffscreenCanvas>();
     return {
       next: async () => {
+        // media-guard: a decoder that stops giving pictures after the first
+        if (made.size && (window as { __FRAME_READER_GAPS?: boolean }).__FRAME_READER_GAPS) {
+          return null;
+        }
         const result = await frames.next();
         const canvas = result.done ? undefined : result.value?.canvas;
         if (canvas) made.add(canvas);
