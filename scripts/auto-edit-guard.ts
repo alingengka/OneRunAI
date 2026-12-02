@@ -1,0 +1,156 @@
+/**
+ * Guard for the "ทำให้เลย" button: upload a clip, press it once, and check
+ * every step ran, the captions and the AI's cards are in, and one undo brings
+ * the clip back as it was.
+ *
+ * The AI servers need a signed-in account, so transcription and the card
+ * suggestions are answered in the browser with fixed results (no quota is
+ * used). Needs a dev server at http://localhost:8080 (or GUARD_APP_URL) and ffmpeg.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const APP = process.env["GUARD_APP_URL"] ?? "http://localhost:8080";
+const dir = mkdtempSync(join(tmpdir(), "auto-edit-guard-"));
+const clip = join(dir, "clip.mp4");
+execFileSync("ffmpeg", [
+  "-v",
+  "error",
+  "-y",
+  "-f",
+  "lavfi",
+  "-i",
+  "testsrc=s=1080x1920:r=30:d=12",
+  "-i",
+  "tests/fixtures/lao-sample.wav",
+  "-c:v",
+  "libx264",
+  "-pix_fmt",
+  "yuv420p",
+  "-c:a",
+  "aac",
+  "-shortest",
+  clip,
+]);
+
+const failures: string[] = [];
+const check = (ok: unknown, what: string) => {
+  console.log(`${ok ? "✅" : "❌"} ${what}`);
+  if (!ok) failures.push(what);
+};
+
+type Probe = {
+  __shortcutState?: { analyzing?: boolean; segmentCount?: number; words?: unknown[] };
+  __transcribeCalls?: number;
+  __cardsTemplate?: string;
+  __cardsLines?: number;
+};
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  await page.route(/AccessGate\.tsx/, (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: "export function AccessGate({ children }) { return children; }",
+    }),
+  );
+  await page.route(/transcribe\.functions\.ts/, (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `export const transcribeAudio = async ({ data }) => {
+        window.__transcribeCalls = (window.__transcribeCalls || 0) + 1;
+        const secs = Math.max(0.5, (data.audioBase64.length * 3 / 4 - 44) / 32000);
+        const words = ["ທົດສອບ", "ລະບົບ", "ເຮັດ", "ໃຫ້", "ເລີຍ", "ງ່າຍ", "ຫຼາຍ"];
+        const step = secs / words.length;
+        return { text: words.join(" "), words: words.map((text, i) => ({ text, start: i * step, end: (i + 0.8) * step })) };
+      };`,
+    }),
+  );
+  await page.route(/template-ai\.functions\.ts/, (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `export const suggestTemplateCards = async ({ data }) => {
+        window.__cardsTemplate = data.template;
+        window.__cardsLines = data.lines.length;
+        return [
+          { id: "ai-title", kind: "title", start: 0, end: 3, text: "ຫົວຂໍ້ *ທົດສອບ*", small: "" },
+          { id: "ai-card", kind: "card", start: 3.2, end: 5.2, text: "ຄຳ *ໃຫຍ່*", small: "ເທິງ", foot: "ລຸ່ມ", tone: "dark" },
+          { id: "ai-end", kind: "end", start: 6, end: 8.5, text: "ຕິດຕາມ *OneRun*", foot: "ກົດຕິດຕາມ" },
+        ];
+      };`,
+    }),
+  );
+  await page.goto(`${APP}/app?proxy=0`, { waitUntil: "load" });
+  await page.waitForFunction(() => !!(window as unknown as Probe).__shortcutState, undefined, {
+    timeout: 90_000,
+  });
+  await page.locator('input[type="file"]').first().setInputFiles(clip);
+  const button = page.getByRole("button", { name: /ทำให้เลย/ });
+  await button.waitFor({ state: "visible", timeout: 60_000 });
+  await page.waitForFunction(
+    () => {
+      const s = (window as unknown as Probe).__shortcutState;
+      return !!s && !s.analyzing && (s.segmentCount ?? 0) > 0;
+    },
+    undefined,
+    { timeout: 60_000 },
+  );
+  const card = page.locator("section[aria-labelledby=auto-edit-heading]");
+  check(/ใช้โควตาทำซับประมาณ \d+ นาที/.test(await card.innerText()), "บอกโควตาที่จะใช้ก่อนกด");
+
+  await button.click();
+  await page.waitForFunction(
+    () => {
+      const sec = document.querySelector("section[aria-labelledby=auto-edit-heading]");
+      return (
+        !!sec &&
+        sec.querySelectorAll("li").length > 0 &&
+        !sec.querySelector("li .animate-spin") &&
+        !sec.textContent?.includes("กำลังทำให้")
+      );
+    },
+    undefined,
+    { timeout: 120_000 },
+  );
+  const failed = await card.locator("li svg.text-destructive").count();
+  check(failed === 0, "ทุกขั้นสำเร็จ (ไม่มีขั้นที่ล้มเหลว)");
+  const probe = await page.evaluate(() => {
+    const w = window as unknown as Probe;
+    return {
+      transcribe: w.__transcribeCalls ?? 0,
+      template: w.__cardsTemplate,
+      lines: w.__cardsLines ?? 0,
+      words: w.__shortcutState?.words?.length ?? 0,
+    };
+  });
+  check(probe.transcribe >= 1 && probe.words > 0, `ทำซับแล้ว (${probe.words} คำ)`);
+  check(probe.template === "podcast" && probe.lines > 0, "AI ได้ซับไปคิดการ์ดสำหรับ Podcast");
+  const lane = await page.locator("text=การ์ดปิดท้าย").count();
+  check(lane > 0, "การ์ดจาก AI อยู่บนไทม์ไลน์");
+  check(
+    (await card.getByRole("button", { name: /ส่งออก/ }).count()) > 0,
+    "มีปุ่มส่งออกต่อได้ทันที",
+  );
+
+  // one undo: back to the clip as it was before the button
+  await page.waitForTimeout(800);
+  await page.locator("body").click({ position: { x: 700, y: 5 } });
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(800);
+  const afterUndo = await page.evaluate(
+    () => (window as unknown as Probe).__shortcutState?.words?.length ?? -1,
+  );
+  check(afterUndo === 0, "กดย้อนกลับครั้งเดียว กลับเหมือนก่อนกด");
+} catch (error) {
+  failures.push(String(error).split("\n")[0]!);
+  console.log(`❌ ${String(error).split("\n")[0]}`);
+} finally {
+  await browser.close();
+}
+
+console.log(failures.length ? "\n❌ AUTO EDIT GUARD FAILED" : "\n✅ AUTO EDIT GUARD PASSED");
+process.exit(failures.length ? 1 : 0);

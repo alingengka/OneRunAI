@@ -12,6 +12,10 @@ import {
   Sparkles,
   Upload,
   Wand2,
+  CircleCheck,
+  CircleDashed,
+  CircleMinus,
+  CircleX,
   Maximize2,
   X,
   Save,
@@ -336,6 +340,26 @@ function useIsDesktop(): boolean {
     () => true,
   );
 }
+
+/** Templates the AI can fill with cards ("ทำให้เลย" picks among these). */
+const AI_CARD_TEMPLATES = [
+  "podcast",
+  "explain",
+  "reply",
+  "top5",
+  "sell",
+  "glow",
+  "diary",
+  "tierlist",
+] as const;
+type AiCardTemplate = (typeof AI_CARD_TEMPLATES)[number];
+
+type AutoStep = {
+  key: "cut" | "captions" | "style" | "cards";
+  label: string;
+  state: "wait" | "run" | "done" | "skip" | "fail";
+  note?: string | undefined;
+};
 
 function Studio() {
   const transcribeFn = useServerFn(transcribeAudio);
@@ -680,6 +704,9 @@ function Studio() {
       }),
     [visibleWords, style.captionMode, style.wordsPerGroup, clipStyles, subtitles],
   );
+  /** the latest caption lines, for steps that run after a state update ("ทำให้เลย") */
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
   /** Free text clips, drawn by the caption engine like captions. */
   const textGroups = useMemo(
     () => stickers.filter((s) => s.kind === "text").map(textClipGroup),
@@ -1401,10 +1428,10 @@ function Studio() {
       };
     });
 
-  const runTranscribe = async () => {
+  const runTranscribe = async (): Promise<boolean> => {
     if (!file) {
       toast.error("อัปโหลดคลิปก่อน");
-      return;
+      return false;
     }
     setTranscribing(true);
     try {
@@ -1659,8 +1686,10 @@ function Studio() {
       setWords(ruled.words);
       setCaptionsOn(true);
       toast.success("สร้างซับไตเติลเรียบร้อย");
+      return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "ถอดเสียงไม่สำเร็จ");
+      return false;
     } finally {
       setTranscribing(false);
     }
@@ -3322,24 +3351,17 @@ function Studio() {
     }
   };
 
-  const suggestCards = async () => {
+  const suggestCards = async (forTemplate: string = templateId): Promise<boolean> => {
     try {
       const lang = languages[0] ?? "lo";
       const answer = await suggestCardsFn({
         data: {
           language: lang === "th" || lang === "en" ? lang : "lo",
-          template:
-            templateId === "explain" ||
-            templateId === "reply" ||
-            templateId === "top5" ||
-            templateId === "sell" ||
-            templateId === "glow" ||
-            templateId === "diary" ||
-            templateId === "tierlist"
-              ? templateId
-              : "podcast",
+          template: AI_CARD_TEMPLATES.includes(forTemplate as AiCardTemplate)
+            ? (forTemplate as AiCardTemplate)
+            : "podcast",
           duration: Math.max(1, duration),
-          lines: groups.slice(0, 600).map((group) => ({
+          lines: groupsRef.current.slice(0, 600).map((group) => ({
             start: group.start,
             end: group.end,
             text: joinCaptionWords(group.words).replace(/\n/g, " ").slice(0, 400),
@@ -3347,11 +3369,11 @@ function Studio() {
         },
       });
       // only the pieces this template has (Travel has no full-screen cards…)
-      const kinds = TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!;
+      const kinds = TEMPLATE_KINDS[forTemplate] ?? TEMPLATE_KINDS["podcast"]!;
       const suggested = answer.filter((item) => kinds.includes(item.kind));
       if (!suggested.length) {
         toast.error("AI ยังคิดการ์ดไม่ได้ ลองใหม่อีกครั้ง");
-        return;
+        return false;
       }
       setTemplateItems((current) => [
         // labels the person wrote themselves stay
@@ -3359,18 +3381,103 @@ function Studio() {
         ...suggested,
       ]);
       toast.success(
-        templateId === "tierlist"
+        forTemplate === "tierlist"
           ? `AI จัดอันดับให้ ${suggested.filter((i) => i.kind === "tier").length} ไอเทม แก้ไขต่อได้เลย`
-          : templateId === "diary"
+          : forTemplate === "diary"
             ? `AI ใส่ชิ้นไดอารี่ ${suggested.filter((i) => ["chapter", "head", "bubble", "tag"].includes(i.kind)).length} ชิ้น แก้ไขต่อได้เลย`
-            : templateId === "glow"
+            : forTemplate === "glow"
               ? `AI ใส่ป้ายคำ ${suggested.filter((i) => i.kind === "mix").length} ป้าย แก้ไขต่อได้เลย`
               : `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
       );
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "AI คิดการ์ดไม่สำเร็จ");
+      return false;
     }
   };
+
+  /**
+   * "ทำให้เลย": one tap from an uploaded clip to one ready to post. Cuts the
+   * silences (already done on upload), makes the captions, puts on a cards
+   * template and lets the AI write the title, cards and end card. All of it
+   * is one undo step.
+   */
+  const [autoSteps, setAutoSteps] = useState<AutoStep[] | null>(null);
+  const autoRunning = !!autoSteps?.some((step) => step.state === "run" || step.state === "wait");
+  const autoEdit = async () => {
+    if (!file || autoRunning) return;
+    const useTemplate: AiCardTemplate = AI_CARD_TEMPLATES.includes(templateId as AiCardTemplate)
+      ? (templateId as AiCardTemplate)
+      : "podcast";
+    const steps: AutoStep[] = [
+      { key: "cut", label: "ตัดช่วงเงียบ", state: "wait" },
+      { key: "captions", label: "ทำซับ", state: "wait" },
+      {
+        key: "style",
+        label: `ใส่สไตล์ ${templateById(useTemplate)?.name ?? useTemplate}`,
+        state: "wait",
+      },
+      { key: "cards", label: "AI ใส่หัวข้อ การ์ด และการ์ดปิดท้าย", state: "wait" },
+    ];
+    const mark = (key: AutoStep["key"], state: AutoStep["state"], note?: string) => {
+      const step = steps.find((s) => s.key === key)!;
+      step.state = state;
+      step.note = note;
+      setAutoSteps(steps.map((s) => ({ ...s })));
+    };
+    setAutoSteps(steps.map((s) => ({ ...s })));
+    // everything below becomes one undo step
+    const h = historyRef.current;
+    const pastLength = h.past.length;
+    const before = h.pendingBase ?? h.committed;
+    const stop = (key: AutoStep["key"], note: string) => {
+      mark(key, "fail", note);
+      for (const s of steps) if (s.state === "wait") s.state = "skip";
+      setAutoSteps(steps.map((s) => ({ ...s })));
+    };
+    try {
+      mark("cut", "run");
+      if (analysisPromiseRef.current) await analysisPromiseRef.current.catch(() => undefined);
+      mark("cut", "done");
+
+      if (words.length) mark("captions", "skip", "มีซับอยู่แล้ว");
+      else {
+        mark("captions", "run");
+        if (!(await runTranscribe())) return stop("captions", "ทำซับไม่สำเร็จ");
+        mark("captions", "done");
+      }
+      // the new lines reach groupsRef on the next render
+      for (let i = 0; i < 40 && !groupsRef.current.length; i++) {
+        await new Promise((r) => window.setTimeout(r, 50));
+      }
+      if (!groupsRef.current.length) return stop("cards", "ไม่พบคำพูดในคลิป");
+
+      if (cardsTemplate && templateId === useTemplate) mark("style", "skip", "ใช้สไตล์เดิม");
+      else {
+        mark("style", "run");
+        const preset = templateById(useTemplate)?.build(lookById(templateLookId));
+        if (preset) pickStyle(preset);
+        mark("style", "done");
+      }
+
+      mark("cards", "run");
+      if (!(await suggestCards(useTemplate))) return stop("cards", "AI คิดการ์ดไม่ได้");
+      mark("cards", "done");
+      seekTo(0);
+    } finally {
+      // history saves a change once things are still for 400 ms: after that,
+      // fold the steps this run left into one
+      window.setTimeout(() => {
+        const hist = historyRef.current;
+        if (hist.past.length <= pastLength) return;
+        hist.past.splice(pastLength);
+        if (before) hist.past.push(before);
+        hist.future = [];
+      }, 500);
+    }
+  };
+  /** Seconds of speech the captions would be made from (what the quota counts). */
+  const speechSeconds = segments.reduce((sum, seg) => sum + Math.max(0, seg.end - seg.start), 0);
 
   const seekTo = (t: number) => {
     if (!videoRef.current) return;
@@ -3683,6 +3790,92 @@ function Studio() {
           </div>
           {tab === "tools" && (
             <div className="space-y-8">
+              {file && (
+                <section
+                  aria-labelledby="auto-edit-heading"
+                  className="rounded-xl border border-primary/40 bg-primary/5 p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+                      <Wand2 className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h2 id="auto-edit-heading" className="text-sm font-semibold">
+                        ทำให้เลย
+                      </h2>
+                      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                        กดครั้งเดียว: ตัดช่วงเงียบ ทำซับ ใส่สไตล์ หัวข้อ การ์ด และการ์ดปิดท้าย
+                        แก้ต่อได้ทุกอย่าง หรือกดย้อนกลับครั้งเดียวกลับเหมือนเดิม
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    className="mt-3 w-full"
+                    onClick={() => void autoEdit()}
+                    disabled={autoRunning || transcribing || analyzing}
+                  >
+                    {autoRunning ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-4 w-4" />
+                    )}
+                    {autoRunning ? "กำลังทำให้…" : "✨ ทำให้เลย"}
+                  </Button>
+                  {!autoSteps && !words.length && speechSeconds > 0 && (
+                    <p className="mt-2 text-center text-[11px] text-muted-foreground">
+                      ใช้โควตาทำซับประมาณ {Math.max(1, Math.ceil(speechSeconds / 60))} นาที
+                    </p>
+                  )}
+                  {autoSteps && (
+                    <ol className="mt-3 space-y-1.5" aria-live="polite">
+                      {autoSteps.map((step) => (
+                        <li key={step.key} className="flex items-center gap-2 text-xs">
+                          {step.state === "run" ? (
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                          ) : step.state === "done" ? (
+                            <CircleCheck className="h-4 w-4 shrink-0 text-primary" />
+                          ) : step.state === "fail" ? (
+                            <CircleX className="h-4 w-4 shrink-0 text-destructive" />
+                          ) : step.state === "skip" ? (
+                            <CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          ) : (
+                            <CircleDashed className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          )}
+                          <span
+                            className={cn(
+                              step.state === "wait" || step.state === "skip"
+                                ? "text-muted-foreground"
+                                : "text-foreground",
+                            )}
+                          >
+                            {step.label}
+                          </span>
+                          {step.note && (
+                            <span className="text-muted-foreground">· {step.note}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {autoSteps && !autoRunning && autoSteps.every((s) => s.state !== "fail") && (
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          seekTo(0);
+                          togglePlay();
+                        }}
+                      >
+                        <Play className="h-4 w-4" /> ดูผลลัพธ์
+                      </Button>
+                      <Button size="sm" onClick={() => setTab("export")}>
+                        <Download className="h-4 w-4" /> ส่งออก
+                      </Button>
+                    </div>
+                  )}
+                </section>
+              )}
               <section aria-labelledby="ai-tools-heading">
                 {/* The panel header already says "เครื่องมือ AI". */}
                 <h2 id="ai-tools-heading" className="sr-only">
@@ -3711,8 +3904,8 @@ function Studio() {
                     <div className="mt-3 flex flex-wrap items-center gap-2 sm:ml-[52px]">
                       <Button
                         size="sm"
-                        onClick={runTranscribe}
-                        disabled={transcribing || !file || analyzing}
+                        onClick={() => void runTranscribe()}
+                        disabled={transcribing || !file || analyzing || autoRunning}
                       >
                         {transcribing || analyzing ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -4269,7 +4462,13 @@ function Studio() {
                 now={() => clock.get()}
                 duration={duration}
                 onSeek={seekTo}
-                onSuggest={groups.length ? suggestCards : undefined}
+                onSuggest={
+                  groups.length
+                    ? async () => {
+                        await suggestCards();
+                      }
+                    : undefined
+                }
                 kinds={TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!}
                 selectedId={selectedTemplateItem}
                 face={{ status: faceStatus, on: avoidFace, onChange: toggleAvoidFace }}

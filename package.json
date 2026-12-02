@@ -12,6 +12,7 @@
     "format": "prettier --write .",
     "guard:lao": "bun run scripts/lao-subtitle-guard.ts",
     "guard:media": "bun run scripts/media-guard.ts",
+    "guard:auto": "bun run scripts/auto-edit-guard.ts",
     "eval:transcribe": "bun run scripts/transcribe-eval.ts"
   },
   "dependencies": {
