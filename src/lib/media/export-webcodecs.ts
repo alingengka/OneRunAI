@@ -829,6 +829,44 @@ export async function exportWebCodecsVideo(
     let videoPresented = false;
     const keyEvery = Math.round(fps * 2); // keyframe ทุก 2 วินาที เพื่อให้ seek ในไฟล์ผลลัพธ์ลื่น
     let lastYield = performance.now();
+    /**
+     * iPhone Safari caps the memory of all canvases on a page together; over
+     * it the output canvas loses its pixels and a frame made from it fails
+     * with "Canvas has no frame" (seen part way through customers' exports).
+     * Let the encoder finish the frame copies it holds, give the canvas's
+     * memory back, take it again, repaint and try once more, a few times.
+     */
+    let canvasRetries = 0;
+    const frameFromCanvas = async (timestamp: number, repaint: () => void) => {
+      for (;;) {
+        try {
+          return new VideoFrame(canvas, { timestamp, duration: Math.round(frameDurationUs) });
+        } catch (error) {
+          if (canvasRetries >= 3) {
+            throw new Error(
+              `CANVAS_MEMORY: หน่วยความจำภาพของเครื่องเต็ม ลองปิดแอปและแท็บอื่นแล้วรีโหลดหน้านี้ (${messageOf(error).slice(0, 120)})`,
+            );
+          }
+          canvasRetries++;
+          dbg(
+            `frame from canvas failed (${messageOf(error)}); freeing memory, try ${canvasRetries}`,
+          );
+          try {
+            await activeEncoder.flush();
+          } catch (flushError) {
+            encoderError ??= messageOf(flushError);
+          }
+          if (encoderError) await recover();
+          releaseCanvas(canvas);
+          await new Promise<void>((r) => window.setTimeout(r, 250 * canvasRetries));
+          canvas.width = width;
+          canvas.height = height;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          repaint();
+        }
+      }
+    };
     /** Paints one output frame from `image` and hands it to the encoder. */
     const emit = async (image: CanvasImageSource, time: number, seg: Segment) => {
       await brollTrack?.prepare(time);
@@ -837,7 +875,7 @@ export async function exportWebCodecsVideo(
       // VideoFrame copies it (the very first frames could come out blank).
       if (frameIndex < 15) isBlackPicture(canvas);
       const timestamp = Math.round(frameIndex * frameDurationUs);
-      const frame = new VideoFrame(canvas, { timestamp, duration: Math.round(frameDurationUs) });
+      const frame = await frameFromCanvas(timestamp, () => renderer.paint(image, time, seg));
       // The encoder copies the frame; this copy stays until its chunk is out.
       pending.push({ index: frameIndex, frame });
       try {

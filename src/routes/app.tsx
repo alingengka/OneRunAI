@@ -2421,7 +2421,10 @@ function Studio() {
             toast.info("กำลังส่งออกอีกวิธีเพื่อให้มีเสียงครบ ใช้เวลาประมาณเท่าความยาวคลิป…");
           } else {
             // A phone encoder that keeps failing usually copes with smaller frames.
-            const encoderTrouble = /เข้ารหัสวิดีโอ/.test(message) && !signal.aborted;
+            // "Canvas has no frame": iPhone ran out of canvas memory; a 720p
+            // canvas needs less than half of a 1080p one.
+            const encoderTrouble =
+              /เข้ารหัสวิดีโอ|CANVAS_MEMORY|Canvas has no frame/.test(message) && !signal.aborted;
             if (!encoderTrouble || resolution === "720") throw error;
             console.error("[export-webcodecs] encoder failed, retrying at 720p", error);
             toast.info(
