@@ -932,6 +932,8 @@ export async function exportWebCodecsVideo(
      * later on repeats the previous picture.
      */
     let lastImage: CanvasImageSource | null = null;
+    /** Frames in a row the decoder had no picture for. */
+    let misses = 0;
     let opening = true;
     const waiting: { time: number; sample: number; seg: Segment }[] = [];
     for (const { time, sample, seg } of plan) {
@@ -948,12 +950,25 @@ export async function exportWebCodecsVideo(
           frames = null;
         }
       }
-      if (!image && frames) {
-        if (!lastImage && waiting.length < fps) {
+      const decoded = !!image;
+      if (decoded) misses = 0;
+      else if (frames) {
+        misses++;
+        // only at the start: nothing has been shown yet
+        if (!lastImage && frameIndex === 0 && waiting.length < fps) {
           waiting.push({ time, sample, seg });
           continue;
         }
-        image = lastImage;
+        // A short gap repeats the previous picture. A longer one used to
+        // repeat it to the end: a customer's iPhone export showed one still
+        // picture for the whole clip. Seek those frames instead, and stop
+        // asking a decoder that has had nothing for a second.
+        if (lastImage && misses <= 3) image = lastImage;
+        else if (misses > fps) {
+          dbg(`no decoded picture for ${misses} frames, seeking instead`);
+          frames.dispose();
+          frames = null;
+        }
       }
       image ??= await seekImage(sample);
       // Phones can also hand over pure black pictures at the start, for up to
@@ -969,7 +984,8 @@ export async function exportWebCodecsVideo(
         opening = false;
       }
       for (const early of waiting.splice(0)) await emit(image, early.time, early.seg);
-      if (frames) lastImage = image;
+      // only a decoded picture: the <video> is not seeked again when reused
+      if (decoded) lastImage = image;
       await emit(image, time, seg);
     }
     // no picture ever came from the decoder for those: fall back to seeking
