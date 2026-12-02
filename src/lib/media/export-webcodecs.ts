@@ -10,6 +10,20 @@
  * AudioEncoder จากนั้นรวม video+audio เป็นไฟล์ .mp4 เดียวด้วย mp4-muxer
  */
 import { releaseCanvas } from "./release-canvas";
+import { aacAudioSpecificConfig } from "./aac-config";
+
+/** AAC configs get the plain 2-byte AudioSpecificConfig (see aac-config). */
+function aacConfigFixed(config: AudioDecoderConfig): AudioDecoderConfig {
+  if (!/^mp4a\.40/.test(config.codec)) return config;
+  return {
+    ...config,
+    description: aacAudioSpecificConfig(
+      config.description,
+      config.sampleRate,
+      config.numberOfChannels,
+    ),
+  };
+}
 import { Muxer, ArrayBufferTarget } from "mp4-muxer";
 import { decodeAudioFromFile, type Segment } from "./audio";
 import type { MotionElement, MotionScene } from "./motion";
@@ -1018,7 +1032,17 @@ export async function exportWebCodecsVideo(
       audioEncoder = new AudioEncoder({
         output: (chunk, meta) => {
           audioChunks++;
-          muxer.addAudioChunk(chunk, meta);
+          const config = meta?.decoderConfig;
+          // Safari wraps the AAC config in an ES descriptor: written as-is the
+          // video played silent everywhere, though its sound was in the file.
+          if (config && audioPick?.mux === "aac") {
+            const description = aacAudioSpecificConfig(
+              config.description,
+              config.sampleRate || sampleRate,
+              config.numberOfChannels || channels,
+            );
+            muxer.addAudioChunk(chunk, { ...meta, decoderConfig: { ...config, description } });
+          } else muxer.addAudioChunk(chunk, meta);
         },
         error: (error) => {
           audioError = error.message || String(error);
@@ -1067,6 +1091,29 @@ export async function exportWebCodecsVideo(
       }
     }
 
+    if (copied && (window as { __SAFARI_AAC_CONFIG?: boolean }).__SAFARI_AAC_CONFIG) {
+      // media-guard: hand the config over wrapped in an ES descriptor, the
+      // way Safari's AudioEncoder does
+      const asc = copied.decoderConfig.description
+        ? new Uint8Array(copied.decoderConfig.description as ArrayBuffer)
+        : new Uint8Array();
+      const len = (n: number) => [0x80, 0x80, 0x80, n];
+      const dsi = [5, ...len(asc.length), ...asc];
+      const dcd = [
+        4,
+        ...len(13 + dsi.length),
+        0x40,
+        0x14,
+        ...new Array<number>(11).fill(0),
+        ...dsi,
+      ];
+      const sl = [6, ...len(1), 2];
+      const es = [3, ...len(3 + dcd.length + sl.length), 0, 0, 0, ...dcd, ...sl];
+      copied = {
+        ...copied,
+        decoderConfig: { ...copied.decoderConfig, description: new Uint8Array(es) },
+      };
+    }
     if (copied) {
       audioChunks += copied.packets.length;
       copied.packets.forEach((packet, i) =>
@@ -1075,7 +1122,7 @@ export async function exportWebCodecsVideo(
           "key",
           packet.timestamp,
           packet.duration,
-          i === 0 ? { decoderConfig: copied.decoderConfig } : undefined,
+          i === 0 ? { decoderConfig: aacConfigFixed(copied.decoderConfig) } : undefined,
         ),
       );
     }
