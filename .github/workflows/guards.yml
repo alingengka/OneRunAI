@@ -1,0 +1,73 @@
+# Checks every pull request to main: typecheck, unit tests and the Lao subtitle
+# layout guard. The media guard (export sound, freezes, iPhone "Canvas has no
+# frame") is run by hand before every merge; see AGENTS.md.
+name: Guards
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: guards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards:
+    # Playwright 1.56 has no Chromium build for newer Ubuntu images.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      LANG: C.UTF-8
+      # The editor only needs these to start; the guards never sign in.
+      VITE_SUPABASE_URL: https://ci-dummy.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: ci-dummy-key
+      SUPABASE_URL: https://ci-dummy.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: ci-dummy-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-dummy-key
+      GUARD_APP_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
+      - name: Typecheck
+        run: bunx tsc --noEmit -p .
+
+      - name: Unit tests
+        run: |
+          for f in src/lib/*.test.ts src/lib/media/*.test.ts; do
+            echo "::group::$f"
+            bun run "$f"
+            echo "::endgroup::"
+          done
+
+      - name: Start the editor
+        run: |
+          nohup bun run dev --host 127.0.0.1 > dev.log 2>&1 &
+          for i in $(seq 1 90); do
+            curl -sf -o /dev/null http://127.0.0.1:8080/app && exit 0
+            sleep 2
+          done
+          cat dev.log
+          exit 1
+
+      # guard:media is not run here yet: on GitHub's 2-core machines the exports
+      # time out (45 min, opening frames black, buttons not ready in 30 s), so
+      # it is run before every merge instead (see AGENTS.md).
+
+      - name: Lao subtitle guard (layout)
+        run: bun run guard:lao --layout-only
+
+      - name: Dev server log
+        if: failure()
+        run: tail -200 dev.log || true
