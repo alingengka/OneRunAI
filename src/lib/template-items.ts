@@ -1530,10 +1530,9 @@ function drawDiarySun(
     y += 55 * u;
   };
   k1((item.small || "my day").replace(/\*/g, ""));
-  // the hook in quotes, wrapped if it is long
-  const quoted = `\u2018${big}\u2019`;
+  // the hook, wrapped if it is long (quote marks only if the user types them)
   ctx.font = `400 ${fs}px ${theme.font}`;
-  const words = quoted.split(/\s+/);
+  const words = big.split(/\s+/);
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
