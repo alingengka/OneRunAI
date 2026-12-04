@@ -1,6 +1,14 @@
 import { thaiToLaoScript } from "./lao-script";
 import { tokenizeWords } from "./captions";
-import { GEMINI_TRANSCRIBE_MODEL, fetchWithRetry, geminiChat, geminiKey, openaiKey, openaiTranscribe } from "./ai-providers.server";
+import {
+  GEMINI_TRANSCRIBE_MODEL,
+  fetchWithRetry,
+  geminiChat,
+  geminiKey,
+  openaiKey,
+  openaiTranscribe,
+  type GeminiReasoning,
+} from "./ai-providers.server";
 
 const HALLUCINATIONS = new Set([
   "thank you", "thanks for watching", "you", "bye", "subtitles by",
@@ -235,8 +243,21 @@ async function transcribeWithGemini(
    * guessed — the same role the strict OpenAI pass plays.
    */
   variant: "main" | "independent" = "main",
-  options: { temperature?: number; retries?: number; fallback?: boolean; timeoutMs?: number } = {},
+  options: {
+    temperature?: number;
+    retries?: number;
+    fallback?: boolean;
+    timeoutMs?: number;
+    /** "extra": the second-opinion passes, set apart from the main one */
+    pass?: "main" | "extra";
+  } = {},
 ): Promise<string> {
+  // Thinking is billed as output, several times the price of the audio (about
+  // 85% of a pass with the model's default thinking, measured): each pass's
+  // level is set on its own (GEMINI_TRANSCRIBE_REASONING, GEMINI_EXTRAS_REASONING).
+  const { pass = "main", ...rest } = options;
+  const reasoning = transcribeReasoning(pass);
+  const label = pass === "extra" ? "Gemini transcription (extra)" : "Gemini transcription";
   const instructions = language === "lo"
     ? [
       "This recording is spoken Lao (Vientiane / Central Lao), not Thai.",
@@ -264,7 +285,26 @@ async function transcribeWithGemini(
       { type: "text", text: instructions.join(" ") },
       { type: "input_audio", input_audio: { data: audioBase64, format: "wav" } },
     ],
-  }], "Gemini transcription", options);
+  }], label, { ...rest, reasoning });
+}
+
+/**
+ * A pass's thinking level; "default" = the model's own. The main pass keeps
+ * the model's default: Lao came out worse with less (Thai spellings, names).
+ * The second-opinion passes think "low": on real clips that changed the result
+ * no more than two default runs differ from each other, and cut Gemini's cost
+ * for transcription by about 60% (measured on gemini-3.7-flash, Dec 2026).
+ */
+function transcribeReasoning(pass: "main" | "extra"): GeminiReasoning | undefined {
+  const value = (
+    process.env[pass === "extra" ? "GEMINI_EXTRAS_REASONING" : "GEMINI_TRANSCRIBE_REASONING"] ||
+    (pass === "extra" ? "low" : "default")
+  )
+    .trim()
+    .toLowerCase();
+  return value === "none" || value === "low" || value === "medium" || value === "high"
+    ? value
+    : undefined;
 }
 
 export async function transcribeAudioServer(input: {
@@ -369,6 +409,7 @@ export async function transcribeAudioServer(input: {
             fallback: false,
             // best-effort extra opinion: never worth a long wait
             timeoutMs: 30_000,
+            pass: "extra",
           }),
           transcribeWithGemini(input.audioBase64, "lo", input.context ?? "", input.glossary ?? [], "main", {
             temperature: 0.4,
@@ -376,6 +417,7 @@ export async function transcribeAudioServer(input: {
             fallback: false,
             // best-effort extra opinion: never worth a long wait
             timeoutMs: 30_000,
+            pass: "extra",
           }),
         ]
       : [],

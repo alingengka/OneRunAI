@@ -147,11 +147,53 @@ function isCoolingDown(model: string): boolean {
  * tried, so a limit degrades quality instead of dropping Gemini entirely.
  * `fallback: false` keeps a best-effort call on the first model only.
  */
+/** Gemini's thinking level, sent as the OpenAI-style reasoning_effort. */
+export type GeminiReasoning = "none" | "low" | "medium" | "high";
+
+/** Tokens Gemini reported, added up per label (read by scripts measuring cost). */
+export const geminiUsage = new Map<
+  string,
+  { calls: number; prompt: number; completion: number; reasoning: number }
+>();
+
+/** Logs and adds up what one call used: the bill is counted from these. */
+function recordUsage(label: string, model: string, usage: unknown) {
+  const u = (usage ?? {}) as {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    completion_tokens_details?: { reasoning_tokens?: number };
+  };
+  const prompt = u.prompt_tokens ?? 0;
+  const completion = u.completion_tokens ?? 0;
+  // Gemini's OpenAI-style usage leaves thinking out of both counts but not
+  // out of the total (and bills it as output): the gap is the thinking.
+  const reasoning =
+    u.completion_tokens_details?.reasoning_tokens ??
+    Math.max(0, (u.total_tokens ?? 0) - prompt - completion);
+  const sum = geminiUsage.get(label) ?? { calls: 0, prompt: 0, completion: 0, reasoning: 0 };
+  sum.calls++;
+  sum.prompt += prompt;
+  sum.completion += completion;
+  sum.reasoning += reasoning;
+  geminiUsage.set(label, sum);
+  console.info(
+    `[gemini-usage] ${label} model=${model} prompt=${prompt} completion=${completion} reasoning=${reasoning}`,
+  );
+}
+
 export async function geminiChat(
   model: string,
   messages: { role: "system" | "user"; content: ChatContent }[],
   label: string,
-  options: { temperature?: number; retries?: number; fallback?: boolean; timeoutMs?: number } = {},
+  options: {
+    temperature?: number;
+    retries?: number;
+    fallback?: boolean;
+    timeoutMs?: number;
+    /** how much the model thinks first; unset = the model's default */
+    reasoning?: GeminiReasoning | undefined;
+  } = {},
 ): Promise<string> {
   const apiKey = geminiKey();
   if (!apiKey) throw new Error("Missing GEMINI_API_KEY");
@@ -188,6 +230,7 @@ export async function geminiChat(
             model: candidate,
             messages,
             ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+            ...(options.reasoning ? { reasoning_effort: options.reasoning } : {}),
           }),
         },
         // A model with a fallback behind it only gets one quick retry.
@@ -205,7 +248,9 @@ export async function geminiChat(
     if (response.ok) {
       const payload = (await response.json()) as {
         choices?: { message?: { content?: string } }[];
+        usage?: unknown;
       };
+      recordUsage(label, candidate, payload.usage);
       return (payload.choices?.[0]?.message?.content ?? "").trim();
     }
     const body = await response.text().catch(() => "");
