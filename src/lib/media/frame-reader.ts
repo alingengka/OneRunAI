@@ -21,6 +21,8 @@ export async function openFrameReader(
   blob: Blob,
   times: number[],
   size: { width: number; height: number; fit: "fill" | "cover" },
+  /** anyColor: clips without a colour tag too (when exact colours do not matter) */
+  options: { anyColor?: boolean } = {},
 ): Promise<FrameReader | null> {
   if (typeof VideoDecoder === "undefined" || !times.length) return null;
   let dispose = () => {};
@@ -31,7 +33,7 @@ export async function openFrameReader(
     const track = await input.getPrimaryVideoTrack();
     // Without a color matrix tag, decoded frames draw with different colors than
     // the <video> element shows, so such clips keep the slower seeking path.
-    const untagged = track ? !(await track.getColorSpace()).matrix : true;
+    const untagged = !options.anyColor && (track ? !(await track.getColorSpace()).matrix : true);
     if (!track || untagged || !(await track.canDecode())) {
       dispose();
       return null;
