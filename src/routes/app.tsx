@@ -269,7 +269,6 @@ const SECTIONS: { id: Section; label: string; short: string; tab: Tab; icon: Luc
  * templates and colours could not be seen at all.
  */
 const SETTINGS_TABS: Tab[] = [
-  "templates",
   "styles",
   "customize",
   "scenes",
