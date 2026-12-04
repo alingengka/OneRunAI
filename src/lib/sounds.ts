@@ -326,12 +326,34 @@ export function soundContext(): AudioContext | null {
 export function restoreAudioSession({ force = false } = {}): void {
   const session = (navigator as { audioSession?: { type: string } }).audioSession;
   if (!session) return;
+  watchBackground();
   // Changing the session reconfigures iPhone audio and can stall a video that
   // is starting, so leave it alone when it is already right. After a
-  // recording, switch away and back so the browser applies it again.
-  if (session.type === "playback" && !force) return;
-  if (force) session.type = "auto";
+  // recording, or once the page has been in the background, switch away and
+  // back so the browser applies it again.
+  const again = force || sessionStale;
+  if (session.type === "playback" && !again) return;
+  if (again) session.type = "auto";
   session.type = "playback";
+  sessionStale = false;
+}
+
+/**
+ * Set once the page has been in the background (another app, Control Center,
+ * starting a screen recording). iPhone resets the page's audio session then,
+ * while navigator.audioSession still reads "playback": the next play skipped
+ * setting it, and the silent switch muted the preview.
+ */
+let sessionStale = false;
+let watchingBackground = false;
+function watchBackground() {
+  if (watchingBackground || typeof document === "undefined") return;
+  watchingBackground = true;
+  const mark = () => {
+    if (document.visibilityState === "hidden") sessionStale = true;
+  };
+  document.addEventListener("visibilitychange", mark);
+  window.addEventListener("pagehide", () => (sessionStale = true));
 }
 
 /**
