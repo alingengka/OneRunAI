@@ -283,6 +283,21 @@ const SECTIONS: { id: Section; label: string; short: string; tab: Tab; icon: Luc
   { id: "export", label: "ส่งออก", short: "ส่งออก", tab: "export", icon: Download },
 ];
 
+/**
+ * Tabs that are all settings. On a phone the word timeline hides while one is
+ * open: the panel had a sixth of the screen (166 px of 664 on an iPhone) and
+ * templates and colours could not be seen at all.
+ */
+const SETTINGS_TABS: Tab[] = [
+  "templates",
+  "styles",
+  "customize",
+  "scenes",
+  "stickers",
+  "audio",
+  "export",
+];
+
 function sectionOf(tab: Tab): Section {
   if (tab === "tools") return "ai";
   if (tab === "text" || tab === "accuracy") return "captions";
@@ -567,6 +582,10 @@ function Studio() {
     [style.posY, style.size, style.color],
   );
   const [tab, setTab] = useState<Tab>("tools");
+  /** phone: the timeline shown again in a settings tab (back to hidden on the next tab) */
+  const [phoneTimeline, setPhoneTimeline] = useState(false);
+  useEffect(() => setPhoneTimeline(false), [tab]);
+  const phoneTimelineHidden = SETTINGS_TABS.includes(tab) && !phoneTimeline;
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
   }, [tab]);
@@ -5070,9 +5089,28 @@ function Studio() {
           />
         )}
 
+        {/* Phone: in a settings tab the timeline makes room for the panel */}
+        {duration > 0 && SETTINGS_TABS.includes(tab) && (
+          <button
+            type="button"
+            onClick={() => setPhoneTimeline((on) => !on)}
+            aria-expanded={!phoneTimelineHidden}
+            className="order-2 flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-card py-1 text-xs text-muted-foreground lg:hidden"
+          >
+            <ChevronDown
+              className={cn("h-3.5 w-3.5 transition-transform", !phoneTimelineHidden && "rotate-180")}
+            />
+            {phoneTimelineHidden ? "แสดงไทม์ไลน์" : "ซ่อนไทม์ไลน์"}
+          </button>
+        )}
         {/* Phone: word timeline right under the video */}
         {duration > 0 && (
-          <div className="studio-panel order-2 min-w-0 shrink-0 overflow-hidden rounded-xl border border-border bg-card lg:hidden">
+          <div
+            className={cn(
+              "studio-panel order-2 min-w-0 shrink-0 overflow-hidden rounded-xl border border-border bg-card lg:hidden",
+              phoneTimelineHidden && "hidden",
+            )}
+          >
             <WordTrack
               words={words}
               duration={duration}
