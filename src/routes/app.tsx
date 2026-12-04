@@ -2439,8 +2439,16 @@ function Studio() {
           console.info("[export-webcodecs] completed", result);
           saveBlob(result.blob, videoName(result.ext));
           offerSaveToPhotos(result.blob, videoName(result.ext));
+          const f = result.frameSource;
           toast.success(
             `ได้วิดีโอพร้อมโพสต์แล้ว ${result.width}x${result.height} · ${result.fps}fps · ${result.frames} เฟรม`,
+            // ?debug=1: where the time went, for a screenshot from a phone
+            /[?&]debug\b/.test(window.location.search)
+              ? {
+                  duration: 60_000,
+                  description: `ใช้เวลา ${(result.renderMs / 1000).toFixed(0)} วิ · ถอดเฟรมตรง ${f.decoded} · กรอวิดีโอ ${f.seeked} (${(f.seekMs / 1000).toFixed(0)} วิ) · ซ้ำ ${f.reused} · ตัวถอด ${f.reader ? "เปิดได้" : "เปิดไม่ได้"}${f.dropped ? ` · หยุด: ${f.dropped}` : ""} · ${result.videoCodec} · เสียง ${result.audioPath}`,
+                }
+              : undefined,
           );
           if (result.soundsSkipped) {
             toast.warning(
