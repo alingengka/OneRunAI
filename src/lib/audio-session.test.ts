@@ -1,3 +1,5 @@
+export {};
+
 // navigator.audioSession and the page's visibility, as on an iPhone
 const writes: string[] = [];
 let type = "auto";
