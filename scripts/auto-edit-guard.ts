@@ -15,7 +15,10 @@ import { chromium } from "playwright";
 
 const APP = process.env["GUARD_APP_URL"] ?? "http://localhost:8080";
 const dir = mkdtempSync(join(tmpdir(), "auto-edit-guard-"));
-const clip = join(dir, "clip.mp4");
+// WebM (VP9 + Opus): Playwright's own Chromium, as in CI, cannot play an
+// H.264/AAC MP4 at all (canPlayType says ""), so an MP4 never loaded there.
+// This guard is about the button's steps, not about codecs (guard:media is).
+const clip = join(dir, "clip.webm");
 execFileSync("ffmpeg", [
   "-v",
   "error",
@@ -23,15 +26,19 @@ execFileSync("ffmpeg", [
   "-f",
   "lavfi",
   "-i",
-  "testsrc=s=1080x1920:r=30:d=12",
+  "testsrc=s=540x960:r=30:d=12",
   "-i",
   "tests/fixtures/lao-sample.wav",
   "-c:v",
-  "libx264",
-  "-pix_fmt",
-  "yuv420p",
+  "libvpx-vp9",
+  "-deadline",
+  "realtime",
+  "-cpu-used",
+  "8",
+  "-b:v",
+  "1M",
   "-c:a",
-  "aac",
+  "libopus",
   "-shortest",
   clip,
 ]);
