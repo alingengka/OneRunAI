@@ -12,6 +12,16 @@ import {
   type MotionScene,
 } from "./motion";
 import { viralTextWindow } from "../scenes";
+import {
+  drawStackCaption,
+  drawTemplateItems,
+  drawVideoInBox,
+  hasChrome,
+  videoBoxAt,
+  type StackOptions,
+  type TemplateItem,
+  type TemplateTheme,
+} from "../template-items";
 import { coverRect, sourceSize, type BrollTrack } from "./broll";
 import type { Sticker, StickerLayer } from "./stickers";
 import {
@@ -224,8 +234,6 @@ export function findWindow<T extends { start: number; end: number }>(list: T[], 
 }
 
 export type BurnRenderOptions = {
-  /** stretches with no speech in the sound: no caption line there */
-  quiet?: Segment[] | undefined;
   captions?: boolean | undefined;
   smoothCuts?: boolean | undefined;
   scenes?: MotionScene[] | undefined;
@@ -239,6 +247,13 @@ export type BurnRenderOptions = {
   transitions?: VideoTransitions | undefined;
   /** The kept parts in order, so the first and last can be told apart from cuts. */
   segments?: Segment[] | undefined;
+  /** Template cards and labels (Podcast Cards…), drawn over everything. */
+  templateItems?: TemplateItem[] | undefined;
+  /** stretches with no speech in the sound: no caption line there */
+  quiet?: Segment[] | undefined;
+  templateTheme?: TemplateTheme | undefined;
+  /** Podcast Stack: caption lines drawn word by word, big and small */
+  stackCaption?: (StackOptions & { font: string }) | undefined;
 };
 
 export type VideoTransitions = {
@@ -706,10 +721,12 @@ export function createBurnRenderer(
       if (group.start - 0.02 > time) break;
       if (time > group.end + 0.02) continue;
       if (group.free) free.push(group);
-      // a pause inside the line, or no speech in the sound, hides it (as in the preview)
+      // a pause inside the line hides it, as in the preview
       else line = captionShowsAt(group, time, 0.02, options.quiet) ? group : null;
     }
-    if (line) painterFor(line)(line, time);
+    if (line && options.stackCaption) {
+      drawStackCaption(ctx, width, height, line, time, options.stackCaption.font, options.stackCaption);
+    } else if (line) painterFor(line)(line, time);
     for (const group of free) painterFor(group)(group, time);
   };
 
@@ -805,7 +822,14 @@ export function createBurnRenderer(
     // Motion (Ken Burns) applies to the image only — captions stay still.
     const mw = motionWindows.length ? findWindow(motionWindows, time, 0.001) : null;
     const motion = mw ? motionTransform(mw.scene, time, mw.intensity, mw.motionKind) : NO_MOTION;
-    if (motion.scale !== 1 || motion.translateX || motion.translateY) {
+    // Tier List / Split Tutorial / Editorial Blue: the video in part of the frame
+    const box =
+      !broll && options.templateTheme
+        ? videoBoxAt(options.templateTheme, options.templateItems ?? [], time)
+        : null;
+    if (box) {
+      drawVideoInBox(ctx, image, width, height, box);
+    } else if (motion.scale !== 1 || motion.translateX || motion.translateY) {
       ctx.save();
       ctx.translate(width / 2 + motion.translateX * width, height / 2 + motion.translateY * height);
       ctx.scale(motion.scale, motion.scale);
@@ -837,6 +861,10 @@ export function createBurnRenderer(
     if (options.stickers?.length) options.stickerLayer?.draw(ctx, options.stickers, time, width, height);
     drawCaption(time);
     drawViralText(time);
+    // full-screen cards cover the picture and the captions, as in the preview
+    if (options.templateTheme && (options.templateItems?.length || hasChrome(options.templateTheme))) {
+      drawTemplateItems(ctx, width, height, options.templateItems ?? [], time, options.templateTheme);
+    }
   };
 
   return { paint };

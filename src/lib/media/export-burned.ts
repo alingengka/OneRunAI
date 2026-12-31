@@ -1,4 +1,11 @@
 import { releaseCanvas } from "./release-canvas";
+import {
+  loadTemplateFont,
+  loadTemplateImages,
+  type StackOptions,
+  type TemplateItem,
+  type TemplateTheme,
+} from "../template-items";
 import type { Segment } from "./audio";
 import type { MotionElement, MotionScene } from "./motion";
 import { createBurnRenderer, ensureCaptionFonts, targetSize, type ExportResolution, type VideoTransitions } from "./burn-render";
@@ -87,8 +94,6 @@ export async function exportBurnedVideo(
   onProgress?: Progress,
   options: {
     smoothCuts?: boolean;
-    /** stretches with no speech: no caption line there */
-    quiet?: { start: number; end: number }[];
     transitions?: VideoTransitions;
     captions?: boolean;
     signal?: AbortSignal;
@@ -96,6 +101,12 @@ export async function exportBurnedVideo(
     sceneElements?: MotionElement[];
     resolution?: ExportResolution;
     stickers?: Sticker[];
+    /** Template cards and labels, with their colours. */
+    templateItems?: TemplateItem[];
+    /** stretches with no speech: no caption line there */
+    quiet?: { start: number; end: number }[];
+    templateTheme?: TemplateTheme;
+    stackCaption?: StackOptions & { font: string };
     /** Requested frame rate; real-time capture may still lower it. */
     fps?: number;
   } = {},
@@ -230,10 +241,13 @@ export async function exportBurnedVideo(
       await stickerLayer.prepare(options.stickers);
     }
 
+    if (options.templateTheme) {
+      await loadTemplateFont(options.templateTheme);
+      await loadTemplateImages(options.templateItems ?? []);
+    }
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
       captions: options.captions,
       smoothCuts: options.smoothCuts,
-      quiet: options.quiet,
       transitions: options.transitions,
       segments,
       scenes: options.scenes,
@@ -241,6 +255,10 @@ export async function exportBurnedVideo(
       brollTrack,
       stickers: options.stickers,
       stickerLayer: stickerLayer ?? undefined,
+      templateItems: options.templateItems,
+      quiet: options.quiet,
+      templateTheme: options.templateTheme,
+      stackCaption: options.stackCaption,
     });
 
 

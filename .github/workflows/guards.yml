@@ -68,6 +68,9 @@ jobs:
       - name: Lao subtitle guard (layout)
         run: bun run guard:lao --layout-only
 
+      - name: Auto edit guard (ทำให้เลย)
+        run: bun run guard:auto
+
       - name: Dev server log
         if: failure()
         run: tail -200 dev.log || true

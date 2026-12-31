@@ -12,6 +12,10 @@ import {
   Sparkles,
   Upload,
   Wand2,
+  CircleCheck,
+  CircleDashed,
+  CircleMinus,
+  CircleX,
   Maximize2,
   X,
   Save,
@@ -27,6 +31,7 @@ import {
   Zap,
   SlidersHorizontal,
   Palette,
+  LayoutTemplate,
   Music2,
   Pencil,
   Scissors,
@@ -210,7 +215,20 @@ import {
   type VideoEdit,
 } from "@/lib/video-parts";
 import { AccountMenu } from "@/components/account/AccountMenu";
+import { TemplateItemsOverlay } from "@/components/editor/TemplateItemsOverlay";
+import { TemplateItemsPanel } from "@/components/editor/TemplateItemsPanel";
+import {
+  ITEM_LABELS,
+  lineKeys,
+  videoBoxAt,
+  videoBoxCss,
+  type TemplateItem,
+  type VideoBox,
+} from "@/lib/template-items";
+import { suggestTemplateCards } from "@/lib/template-ai.functions";
+import { lookById, TEMPLATE_KINDS, templateById, templateOf, templateTheme } from "@/lib/templates";
 import { safeLocalStorage } from "@/lib/safe-storage";
+import { findFaceZone, type FaceZone } from "@/lib/face-zone";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
@@ -242,6 +260,7 @@ function GatedStudio() {
 
 type Tab =
   | "tools"
+  | "templates"
   | "styles"
   | "customize"
   | "text"
@@ -252,11 +271,12 @@ type Tab =
   | "export";
 
 /** Editor menu: each section opens its default tab; some sections hold sub-tabs. */
-type Section = "ai" | "captions" | "style" | "scenes" | "audio" | "export";
+type Section = "ai" | "captions" | "templates" | "style" | "scenes" | "audio" | "export";
 
 const SECTIONS: { id: Section; label: string; short: string; tab: Tab; icon: LucideIcon }[] = [
   { id: "ai", label: "เครื่องมือ AI", short: "AI", tab: "tools", icon: Sparkles },
   { id: "captions", label: "ซับไตเติล", short: "ซับ", tab: "text", icon: Captions },
+  { id: "templates", label: "เทมเพลต", short: "เทมเพลต", tab: "templates", icon: LayoutTemplate },
   { id: "style", label: "สไตล์", short: "สไตล์", tab: "styles", icon: Palette },
   { id: "scenes", label: "ซีน & สติกเกอร์", short: "ซีน", tab: "scenes", icon: Clapperboard },
   { id: "audio", label: "เสียง", short: "เสียง", tab: "audio", icon: Music2 },
@@ -269,6 +289,7 @@ const SECTIONS: { id: Section; label: string; short: string; tab: Tab; icon: Luc
  * templates and colours could not be seen at all.
  */
 const SETTINGS_TABS: Tab[] = [
+  "templates",
   "styles",
   "customize",
   "scenes",
@@ -335,6 +356,26 @@ function useIsDesktop(): boolean {
   );
 }
 
+/** Templates the AI can fill with cards ("ทำให้เลย" picks among these). */
+const AI_CARD_TEMPLATES = [
+  "podcast",
+  "explain",
+  "reply",
+  "top5",
+  "sell",
+  "glow",
+  "diary",
+  "tierlist",
+] as const;
+type AiCardTemplate = (typeof AI_CARD_TEMPLATES)[number];
+
+type AutoStep = {
+  key: "cut" | "captions" | "style" | "cards";
+  label: string;
+  state: "wait" | "run" | "done" | "skip" | "fail";
+  note?: string | undefined;
+};
+
 function Studio() {
   const transcribeFn = useServerFn(transcribeAudio);
   // Surface engine failures (e.g. a bad API key) once instead of silently
@@ -353,6 +394,7 @@ function Studio() {
     [transcribeFn],
   );
   const translate = useServerFn(translateLines);
+  const suggestCardsFn = useServerFn(suggestTemplateCards);
   const videoRef = useRef<HTMLVideoElement>(null);
   /** The tool panel; a new tab starts at its top, not where the last one was scrolled. */
   const panelRef = useRef<HTMLElement>(null);
@@ -486,6 +528,10 @@ function Studio() {
   const [selectedCaption, setSelectedCaption] = useState<string | null>(null);
   // sound effects from the sound library, and the one selected on the timeline
   const [sounds, setSounds] = useState<SoundClip[]>([]);
+  /** cards and labels of a template (Podcast Cards…) */
+  const [templateItems, setTemplateItems] = useState<TemplateItem[]>([]);
+  /** the template card picked on the timeline (shown in the Template menu) */
+  const [selectedTemplateItem, setSelectedTemplateItem] = useState<string | null>(null);
   const [selectedSound, setSelectedSound] = useState<string | null>(null);
 
   const [segments, setSegments] = useState<Segment[]>([]);
@@ -494,6 +540,47 @@ function Studio() {
   const [lexRules, setLexRules] = useState<LexRule[]>([]);
   const [words, setWords] = useState<Word[]>([]);
   const [style, setStyle] = useState<CaptionStyle>(baseStyle);
+  const activeTemplate = templateOf(style);
+  const cardsTemplate = activeTemplate ? !!templateById(activeTemplate.template)?.cards : false;
+  const templateLookId = activeTemplate?.look ?? "butter";
+  const templateId = cardsTemplate ? activeTemplate!.template : "podcast";
+  /** where the head is in this clip (found on the device), for labels to keep off it */
+  const [faceZone, setFaceZone] = useState<FaceZone | null>(null);
+  const [faceStatus, setFaceStatus] = useState<"idle" | "looking" | "found" | "none">("idle");
+  const [avoidFace, setAvoidFace] = useState(() => {
+    try {
+      return safeLocalStorage().getItem("onerun-avoid-face") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const toggleAvoidFace = (on: boolean) => {
+    setAvoidFace(on);
+    try {
+      safeLocalStorage().setItem("onerun-avoid-face", on ? "on" : "off");
+    } catch {
+      /* the choice just lasts this visit */
+    }
+  };
+  const captionBand = useMemo(
+    () => ({
+      y0: Math.max(0, (style.posY - style.size * 1.4) / 100),
+      y1: Math.min(1, (style.posY + style.size * 1.4) / 100),
+    }),
+    [style.posY, style.size],
+  );
+  const itemsTheme = useMemo(
+    () => ({
+      ...templateTheme(lookById(templateLookId), templateId),
+      ...(avoidFace && faceZone ? { face: faceZone, avoid: captionBand } : {}),
+    }),
+    [templateLookId, templateId, avoidFace, faceZone, captionBand],
+  );
+  const stackOn = cardsTemplate && !!templateById(templateId)?.stack;
+  const stackOptions = useMemo(
+    () => ({ posY: style.posY, size: style.size, color: style.color }),
+    [style.posY, style.size, style.color],
+  );
   const [tab, setTab] = useState<Tab>("tools");
   /** phone: the timeline shown again in a settings tab (back to hidden on the next tab) */
   const [phoneTimeline, setPhoneTimeline] = useState(false);
@@ -621,6 +708,7 @@ function Studio() {
     () => (duration ? invertSegments(outputSegments, duration) : []),
     [outputSegments, duration],
   );
+
   const groups = useMemo(
     () =>
       groupCaptions(visibleWords, {
@@ -635,6 +723,9 @@ function Studio() {
       }),
     [visibleWords, style.captionMode, style.wordsPerGroup, clipStyles, subtitles],
   );
+  /** the latest caption lines, for steps that run after a state update ("ทำให้เลย") */
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
   /** Free text clips, drawn by the caption engine like captions. */
   const textGroups = useMemo(
     () => stickers.filter((s) => s.kind === "text").map(textClipGroup),
@@ -702,8 +793,17 @@ function Studio() {
         start: clip.start,
         end: clip.start + clip.duration,
       })),
+      templates: templateItems.map((item) => {
+        const text = (item.num ? `${item.num} ` : "") + item.text.replace(/[*\n]+/g, " ").trim();
+        return {
+          id: item.id,
+          label: text ? `${ITEM_LABELS[item.kind]} · ${text}` : ITEM_LABELS[item.kind],
+          start: item.start,
+          end: item.end,
+        };
+      }),
     }),
-    [timelineThumbs, peaks, stickers, groups, textGroups, style.joinWords, sounds],
+    [timelineThumbs, peaks, stickers, groups, textGroups, style.joinWords, sounds, templateItems],
   );
 
   // Video thumbnails for the timeline, made in the background after a clip loads.
@@ -836,11 +936,16 @@ function Studio() {
   const transformRef = useRef("");
   useEffect(() => {
     transformRef.current = ""; // a new <video> element starts untransformed
+    clipRef.current = "";
   }, [videoUrl]);
   const scenesRef = useRef(scenes);
   scenesRef.current = scenes;
   const sceneElementsRef = useRef(sceneElements);
   sceneElementsRef.current = sceneElements;
+  /** Tier List / Split Tutorial / Editorial Blue: where the video sits at a time */
+  const videoBoxRef = useRef<(t: number) => VideoBox | null>(() => null);
+  videoBoxRef.current = (t) => videoBoxAt(itemsTheme, templateItems, t);
+  const clipRef = useRef("");
   /**
    * Times where something outside the preview changes during playback: the
    * caption list's current line, sound effects, the sticker and scene panels.
@@ -890,6 +995,8 @@ function Studio() {
           try {
             ctx.drawImage(v, (hold.width - dw) / 2, (hold.height - dh) / 2, dw, dh);
             hold.style.transform = v.style.transform;
+            hold.style.transformOrigin = v.style.transformOrigin;
+            hold.style.clipPath = v.style.clipPath;
             hold.style.visibility = "visible";
           } catch {
             /* not drawable yet: just jump */
@@ -938,12 +1045,22 @@ function Studio() {
         // Scene motion on the preview, same formula as the export. Set on the
         // element directly so it does not need a React render.
         const motion = motionAt(now, scenesRef.current, sceneElementsRef.current);
-        const transform = `scale(${motion.scale}) translate(${motion.translateX * 100}%, ${motion.translateY * 100}%)`;
+        // a template that puts the video in a box (same placement as the export)
+        const boxed = videoBoxCss(videoBoxRef.current(now), v.clientWidth, v.clientHeight);
+        const transform = boxed
+          ? boxed.transform
+          : `scale(${motion.scale}) translate(${motion.translateX * 100}%, ${motion.translateY * 100}%)`;
         // Compare with what we last wrote: the browser normalises the style
         // string, and re-setting it every frame recomposited the video.
         if (transformRef.current !== transform) {
           transformRef.current = transform;
           v.style.transform = transform;
+          v.style.transformOrigin = boxed ? boxed.transformOrigin : "";
+        }
+        const clip = boxed?.clipPath ?? "";
+        if (clipRef.current !== clip) {
+          clipRef.current = clip;
+          v.style.clipPath = clip;
         }
         const coarse = coarseTimeRef.current;
         if (
@@ -962,20 +1079,23 @@ function Studio() {
     return () => cancelAnimationFrame(raf);
   }, [outputSegments, silences, clock]);
 
-  /** Where nobody speaks in the sound, without changing the cuts (a reopened project). */
-  const measureSpeech = useCallback(async (target: File) => {
-    try {
-      let buffer = audioBufferRef.current;
-      if (!buffer) {
-        buffer = await decodeAudioFromFile(target);
-        audioBufferRef.current = buffer;
-        setPeaks(computePeaks(buffer));
+  /** Where the sound has speech, without changing the cuts (a reopened project). */
+  const measureSpeech = useCallback(
+    async (target: File) => {
+      try {
+        let buffer = audioBufferRef.current;
+        if (!buffer) {
+          buffer = await decodeAudioFromFile(target);
+          audioBufferRef.current = buffer;
+          setPeaks(computePeaks(buffer));
+        }
+        setQuiet(detectQuiet(buffer));
+      } catch {
+        /* no sound to read: captions follow the words only */
       }
-      setQuiet(detectQuiet(buffer));
-    } catch {
-      /* no sound to read: captions follow the words only */
-    }
-  }, []);
+    },
+    [],
+  );
 
   const analyze = useCallback(async (target: File, thresholdDb: number, minSil: number) => {
     setAnalyzing(true);
@@ -1169,6 +1289,7 @@ function Studio() {
       sounds,
       clipStyles,
       subtitles,
+      templateItems,
     }),
     [
       file,
@@ -1191,6 +1312,7 @@ function Studio() {
       sounds,
       clipStyles,
       subtitles,
+      templateItems,
     ],
   );
 
@@ -1233,6 +1355,7 @@ function Studio() {
     restoredProjectRef.current = true;
     setSounds(p.sounds ?? []);
     setClipStyles(p.clipStyles ?? {});
+    setTemplateItems(p.templateItems ?? []);
     setSubtitles(
       p.subtitles && LANGUAGES.some((l) => l.code === p.subtitles?.lang)
         ? { lang: p.subtitles.lang as LangCode, lines: p.subtitles.lines ?? {} }
@@ -1324,10 +1447,10 @@ function Studio() {
       };
     });
 
-  const runTranscribe = async () => {
+  const runTranscribe = async (): Promise<boolean> => {
     if (!file) {
       toast.error("อัปโหลดคลิปก่อน");
-      return;
+      return false;
     }
     setTranscribing(true);
     try {
@@ -1582,8 +1705,10 @@ function Studio() {
       setWords(ruled.words);
       setCaptionsOn(true);
       toast.success("สร้างซับไตเติลเรียบร้อย");
+      return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "ถอดเสียงไม่สำเร็จ");
+      return false;
     } finally {
       setTranscribing(false);
     }
@@ -2402,7 +2527,6 @@ function Studio() {
     void runJob("เรนเดอร์วิดีโอพร้อมซับ", async (signal, onProgress) => {
       const shared = {
         smoothCuts: true,
-        quiet,
         sourceAudio: audioBufferRef.current,
         onStage: (note: string | null) => setJob((current) => current && { ...current, note }),
         transitions,
@@ -2414,6 +2538,10 @@ function Studio() {
         fps: exportFps,
         stickers,
         sounds,
+        templateItems,
+        quiet,
+        templateTheme: itemsTheme,
+        ...(stackOn ? { stackCaption: { ...stackOptions, font: itemsTheme.font } } : {}),
       };
       const seconds = outputSegments.reduce((n, s) => n + (s.end - s.start), 0);
 
@@ -2457,8 +2585,16 @@ function Studio() {
           console.info("[export-webcodecs] completed", result);
           saveBlob(result.blob, videoName(result.ext));
           offerSaveToPhotos(result.blob, videoName(result.ext));
+          const f = result.frameSource;
           toast.success(
             `ได้วิดีโอพร้อมโพสต์แล้ว ${result.width}x${result.height} · ${result.fps}fps · ${result.frames} เฟรม`,
+            // ?debug=1: where the time went, for a screenshot from a phone
+            /[?&]debug\b/.test(window.location.search)
+              ? {
+                  duration: 60_000,
+                  description: `ใช้เวลา ${(result.renderMs / 1000).toFixed(0)} วิ · ถอดเฟรมตรง ${f.decoded} · กรอวิดีโอ ${f.seeked} (${(f.seekMs / 1000).toFixed(0)} วิ) · ซ้ำ ${f.reused} · ตัวถอด ${f.reader ? "เปิดได้" : "เปิดไม่ได้"}${f.dropped ? ` · หยุด: ${f.dropped}` : ""} · ${result.videoCodec} · เสียง ${result.audioPath}`,
+                }
+              : undefined,
           );
           if (result.soundsSkipped) {
             toast.warning(
@@ -2686,7 +2822,25 @@ function Studio() {
   togglePlayRef.current = togglePlay;
   // Delete / Backspace removes the selected word or sticker (desktop, like CapCut).
   const deleteSelectionRef = useRef<() => boolean>(() => false);
+  const clipKey = selectedClip ? `${selectedClip.kind}:${selectedClip.id}` : null;
+  // picking anything else lets go of the template card, so Delete hits that thing
+  useEffect(() => {
+    if (
+      selectedWord != null ||
+      selectedCaption ||
+      selectedSticker ||
+      selectedSound ||
+      clipKey ||
+      selectedPart != null
+    )
+      setSelectedTemplateItem(null);
+  }, [selectedWord, selectedCaption, selectedSticker, selectedSound, clipKey, selectedPart]);
   deleteSelectionRef.current = () => {
+    if (selectedTemplateItem && templateItems.some((item) => item.id === selectedTemplateItem)) {
+      setTemplateItems((items) => items.filter((item) => item.id !== selectedTemplateItem));
+      setSelectedTemplateItem(null);
+      return true;
+    }
     if (selectedPartValid != null) {
       if (parts[selectedPartValid]?.removed) restoreVideoPart(selectedPartValid);
       else deleteVideoPart(selectedPartValid);
@@ -2725,6 +2879,7 @@ function Studio() {
     clipStyles: Record<string, Partial<CaptionStyle>>;
     sounds: SoundClip[];
     videoEdit: VideoEdit;
+    templateItems: TemplateItem[];
   };
   const historyRef = useRef<{
     past: EditSnapshot[];
@@ -2736,7 +2891,7 @@ function Studio() {
   }>({ past: [], future: [], committed: null, pendingBase: null, restoring: false, timer: 0 });
   useEffect(() => {
     const h = historyRef.current;
-    const now = { words, stickers, style, clipStyles, sounds, videoEdit };
+    const now = { words, stickers, style, clipStyles, sounds, videoEdit, templateItems };
     if (h.restoring || !h.committed) {
       h.restoring = false;
       h.committed = now;
@@ -2751,9 +2906,9 @@ function Studio() {
         h.future = [];
       }
       h.pendingBase = null;
-      h.committed = { words, stickers, style, clipStyles, sounds, videoEdit };
+      h.committed = { words, stickers, style, clipStyles, sounds, videoEdit, templateItems };
     }, 400);
-  }, [words, stickers, style, clipStyles, sounds, videoEdit]);
+  }, [words, stickers, style, clipStyles, sounds, videoEdit, templateItems]);
   // AI captions (and words added later) become caption clips right away, like
   // CapCut's auto captions. Not an edit of its own, so it is not an undo step.
   useEffect(() => {
@@ -2810,7 +2965,7 @@ function Studio() {
   const historyStepRef = useRef<(direction: "undo" | "redo") => boolean>(() => false);
   historyStepRef.current = (direction) => {
     const h = historyRef.current;
-    const current = { words, stickers, style, clipStyles, sounds, videoEdit };
+    const current = { words, stickers, style, clipStyles, sounds, videoEdit, templateItems };
     // A change still settling counts as its own step first.
     if (h.pendingBase) {
       window.clearTimeout(h.timer);
@@ -2832,6 +2987,10 @@ function Studio() {
     setClipStyles(snap.clipStyles);
     setSounds(snap.sounds);
     setVideoEdit(snap.videoEdit);
+    setTemplateItems(snap.templateItems);
+    setSelectedTemplateItem((id) =>
+      id && snap.templateItems.some((item) => item.id === id) ? id : null,
+    );
     setSelectedPart(null);
     setSelectedSound((id) => (id && snap.sounds.some((c) => c.id === id) ? id : null));
     setSelectedWord(null);
@@ -2970,6 +3129,7 @@ function Studio() {
         setMultiClips([]);
         setMultiMode(false);
         setSelectedPart(null);
+        setSelectedTemplateItem(null);
         return;
       }
       if (deleteSelectionRef.current()) event.preventDefault();
@@ -3069,6 +3229,287 @@ function Studio() {
     );
     toast.success("ดาวน์โหลด .xml (timeline) แล้ว");
   };
+
+  /** AI title, big-word cards and end card from the captions; name labels stay. */
+  // Find the face once per clip, when a template is in use (the detector loads then).
+  const faceForRef = useRef("");
+  const faceMovedCaptionsRef = useRef("");
+  useEffect(() => {
+    if (!cardsTemplate || !avoidFace || !previewSrc || !(duration > 0)) return;
+    if (faceForRef.current === previewSrc) return;
+    const src = previewSrc;
+    faceForRef.current = src;
+    setFaceZone(null);
+    setFaceStatus("looking");
+    // the answer counts only if it is still the same clip (a re-render must not drop it)
+    findFaceZone(src, duration).then(
+      (zone) => {
+        if (faceForRef.current !== src) return;
+        setFaceZone(zone);
+        setFaceStatus(zone ? "found" : "none");
+      },
+      () => {
+        if (faceForRef.current !== src) return;
+        // the detector could not load (offline, blocked): try again next time
+        faceForRef.current = "";
+        setFaceStatus("none");
+      },
+    );
+  }, [cardsTemplate, avoidFace, previewSrc, duration]);
+  // Captions sitting on the face move under the chin, once per clip.
+  useEffect(() => {
+    if (!avoidFace || !faceZone || !cardsTemplate || !previewSrc) return;
+    if (faceMovedCaptionsRef.current === previewSrc) return;
+    faceMovedCaptionsRef.current = previewSrc;
+    const top = style.posY - style.size * 1.2;
+    const bottom = style.posY + style.size * 1.2;
+    if (bottom > faceZone.y0 * 100 && top < faceZone.y1 * 100) {
+      const posY = Math.min(88, Math.round(faceZone.y1 * 100 + style.size * 1.4));
+      changeGlobalStyle({ posY });
+      toast.message("ย้ายซับลงมาใต้คางแล้ว ไม่ให้บังหน้า (กด ⌘Z เพื่อย้อน)");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faceZone, avoidFace, cardsTemplate, previewSrc]);
+  useEffect(() => {
+    if (!videoUrl) {
+      setFaceZone(null);
+      setFaceStatus("idle");
+      faceForRef.current = "";
+    }
+  }, [videoUrl]);
+
+  /** A still of the clip for the template samples, taken when the Template menu opens. */
+  const [sampleFrame, setSampleFrame] = useState<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    if (tab !== "templates" || !videoUrl) return;
+    const v = videoRef.current;
+    if (!v) return;
+    const grab = () => {
+      if (!v.videoWidth || !v.videoHeight) return;
+      const scale = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(v.videoWidth * scale);
+      c.height = Math.round(v.videoHeight * scale);
+      try {
+        c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+        setSampleFrame(c);
+      } catch {
+        /* not drawable (yet): the samples keep their own backdrop */
+      }
+    };
+    if (v.readyState >= 2) grab();
+    else v.addEventListener("loadeddata", grab, { once: true });
+    return () => v.removeEventListener("loadeddata", grab);
+  }, [tab, videoUrl]);
+  useEffect(() => {
+    if (!videoUrl) setSampleFrame(null);
+  }, [videoUrl]);
+
+  /** Lets go of every other selection when a template card is picked. */
+  const letGoForTemplate = () => {
+    setSelectedWord(null);
+    setSelectedCaption(null);
+    setSelectedSticker(null);
+    setSelectedSound(null);
+    setSelectedPart(null);
+    selectClip(null);
+  };
+  /** A template card picked on the timeline: open it in the Template menu. */
+  const selectTemplateItem = (id: string) => {
+    letGoForTemplate();
+    setSelectedTemplateItem(id);
+    setTab("templates");
+    const item = templateItems.find((i) => i.id === id);
+    if (item && (time < item.start || time > item.end)) seekTo(item.start + 0.05);
+  };
+  const retimeTemplateItem = (id: string, start: number, end: number) => {
+    const r = (v: number) => Math.round(v * 100) / 100;
+    setTemplateItems((items) =>
+      items.map((item) => (item.id === id ? { ...item, start: r(start), end: r(end) } : item)),
+    );
+  };
+
+  /** A style or template picked in the Style or Template menu. */
+  const pickStyle = (preset: CaptionStyle) => {
+    changeGlobalStyle((current) => ({
+      ...preset,
+      captionMode: current.captionMode ?? preset.captionMode,
+      joinWords: current.joinWords ?? preset.joinWords,
+      // presets on the default Latin font keep the font picked for the language
+      fontFamily:
+        preset.fontFamily === baseStyle.fontFamily ? current.fontFamily : preset.fontFamily,
+    }));
+    toast.success(`ใช้สไตล์ ${preset.name}`);
+    const picked = templateOf(preset);
+    // a new template keeps only the pieces it has (a Tier List item means
+    // nothing in Editorial Blue); ⌘Z brings the rest back
+    const kept =
+      picked && templateById(picked.template)?.cards
+        ? templateItems.filter((item) =>
+            (TEMPLATE_KINDS[picked.template] ?? []).includes(item.kind),
+          )
+        : templateItems;
+    if (kept.length !== templateItems.length) setTemplateItems(kept);
+    if (picked && templateById(picked.template)?.cards && !kept.length) {
+      // a start: the opening title (Reply Comment: the comment) and the
+      // end card; big-word cards are added by the person
+      const end = Math.max(0, (duration || 10) - 2.5);
+      setTemplateItems([
+        picked.template === "reply"
+          ? {
+              id: "ti-comment",
+              kind: "comment",
+              start: 0,
+              end: Math.round(Math.max(3, duration || 10) * 10) / 10,
+              text: "พิมพ์คอมเมนต์ที่จะตอบ *ตรงนี้*",
+              small: "ชื่อคนคอมเมนต์",
+            }
+          : {
+              id: "ti-title",
+              kind: "title",
+              start: 0,
+              end: 2.8,
+              text: "หัวข้อคลิป *สั้นๆ*",
+            },
+        {
+          id: "ti-end",
+          kind: "end",
+          start: Math.round(end * 10) / 10,
+          end: Math.round((end + 2.5) * 10) / 10,
+          text: "ติดตามได้ที่ *OneRun*",
+          foot: "กดติดตามเพื่อไม่พลาดคลิปใหม่",
+        },
+      ]);
+    }
+  };
+
+  const suggestCards = async (forTemplate: string = templateId): Promise<boolean> => {
+    try {
+      const lang = languages[0] ?? "lo";
+      const answer = await suggestCardsFn({
+        data: {
+          language: lang === "th" || lang === "en" ? lang : "lo",
+          template: AI_CARD_TEMPLATES.includes(forTemplate as AiCardTemplate)
+            ? (forTemplate as AiCardTemplate)
+            : "podcast",
+          duration: Math.max(1, duration),
+          lines: groupsRef.current.slice(0, 600).map((group) => ({
+            start: group.start,
+            end: group.end,
+            text: joinCaptionWords(group.words).replace(/\n/g, " ").slice(0, 400),
+          })),
+        },
+      });
+      // only the pieces this template has (Travel has no full-screen cards…)
+      const kinds = TEMPLATE_KINDS[forTemplate] ?? TEMPLATE_KINDS["podcast"]!;
+      const suggested = answer.filter((item) => kinds.includes(item.kind));
+      if (!suggested.length) {
+        toast.error("AI ยังคิดการ์ดไม่ได้ ลองใหม่อีกครั้ง");
+        return false;
+      }
+      setTemplateItems((current) => [
+        // labels the person wrote themselves stay
+        ...current.filter((item) => item.kind === "name" || item.kind === "bar"),
+        ...suggested,
+      ]);
+      toast.success(
+        forTemplate === "tierlist"
+          ? `AI จัดอันดับให้ ${suggested.filter((i) => i.kind === "tier").length} ไอเทม แก้ไขต่อได้เลย`
+          : forTemplate === "diary"
+            ? `AI ใส่ชิ้นไดอารี่ ${suggested.filter((i) => ["chapter", "head", "bubble", "tag"].includes(i.kind)).length} ชิ้น แก้ไขต่อได้เลย`
+            : forTemplate === "glow"
+              ? `AI ใส่ป้ายคำ ${suggested.filter((i) => i.kind === "mix").length} ป้าย แก้ไขต่อได้เลย`
+              : `AI ใส่หัวคลิปและการ์ด ${suggested.filter((i) => i.kind === "card").length} ใบ แก้ไขต่อได้เลย`,
+      );
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "AI คิดการ์ดไม่สำเร็จ");
+      return false;
+    }
+  };
+
+  /**
+   * "ทำให้เลย": one tap from an uploaded clip to one ready to post. Cuts the
+   * silences (already done on upload), makes the captions, puts on a cards
+   * template and lets the AI write the title, cards and end card. All of it
+   * is one undo step.
+   */
+  const [autoSteps, setAutoSteps] = useState<AutoStep[] | null>(null);
+  const autoRunning = !!autoSteps?.some((step) => step.state === "run" || step.state === "wait");
+  const autoEdit = async () => {
+    if (!file || autoRunning) return;
+    const useTemplate: AiCardTemplate = AI_CARD_TEMPLATES.includes(templateId as AiCardTemplate)
+      ? (templateId as AiCardTemplate)
+      : "podcast";
+    const steps: AutoStep[] = [
+      { key: "cut", label: "ตัดช่วงเงียบ", state: "wait" },
+      { key: "captions", label: "ทำซับ", state: "wait" },
+      {
+        key: "style",
+        label: `ใส่สไตล์ ${templateById(useTemplate)?.name ?? useTemplate}`,
+        state: "wait",
+      },
+      { key: "cards", label: "AI ใส่หัวข้อ การ์ด และการ์ดปิดท้าย", state: "wait" },
+    ];
+    const mark = (key: AutoStep["key"], state: AutoStep["state"], note?: string) => {
+      const step = steps.find((s) => s.key === key)!;
+      step.state = state;
+      step.note = note;
+      setAutoSteps(steps.map((s) => ({ ...s })));
+    };
+    setAutoSteps(steps.map((s) => ({ ...s })));
+    // everything below becomes one undo step
+    const h = historyRef.current;
+    const pastLength = h.past.length;
+    const before = h.pendingBase ?? h.committed;
+    const stop = (key: AutoStep["key"], note: string) => {
+      mark(key, "fail", note);
+      for (const s of steps) if (s.state === "wait") s.state = "skip";
+      setAutoSteps(steps.map((s) => ({ ...s })));
+    };
+    try {
+      mark("cut", "run");
+      if (analysisPromiseRef.current) await analysisPromiseRef.current.catch(() => undefined);
+      mark("cut", "done");
+
+      if (words.length) mark("captions", "skip", "มีซับอยู่แล้ว");
+      else {
+        mark("captions", "run");
+        if (!(await runTranscribe())) return stop("captions", "ทำซับไม่สำเร็จ");
+        mark("captions", "done");
+      }
+      // the new lines reach groupsRef on the next render
+      for (let i = 0; i < 40 && !groupsRef.current.length; i++) {
+        await new Promise((r) => window.setTimeout(r, 50));
+      }
+      if (!groupsRef.current.length) return stop("cards", "ไม่พบคำพูดในคลิป");
+
+      if (cardsTemplate && templateId === useTemplate) mark("style", "skip", "ใช้สไตล์เดิม");
+      else {
+        mark("style", "run");
+        const preset = templateById(useTemplate)?.build(lookById(templateLookId));
+        if (preset) pickStyle(preset);
+        mark("style", "done");
+      }
+
+      mark("cards", "run");
+      if (!(await suggestCards(useTemplate))) return stop("cards", "AI คิดการ์ดไม่ได้");
+      mark("cards", "done");
+      seekTo(0);
+    } finally {
+      // history saves a change once things are still for 400 ms: after that,
+      // fold the steps this run left into one
+      window.setTimeout(() => {
+        const hist = historyRef.current;
+        if (hist.past.length <= pastLength) return;
+        hist.past.splice(pastLength);
+        if (before) hist.past.push(before);
+        hist.future = [];
+      }, 500);
+    }
+  };
+  /** Seconds of speech the captions would be made from (what the quota counts). */
+  const speechSeconds = segments.reduce((sum, seg) => sum + Math.max(0, seg.end - seg.start), 0);
 
   const seekTo = (t: number) => {
     if (!videoRef.current) return;
@@ -3381,6 +3822,92 @@ function Studio() {
           </div>
           {tab === "tools" && (
             <div className="space-y-8">
+              {file && (
+                <section
+                  aria-labelledby="auto-edit-heading"
+                  className="rounded-xl border border-primary/40 bg-primary/5 p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+                      <Wand2 className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h2 id="auto-edit-heading" className="text-sm font-semibold">
+                        ทำให้เลย
+                      </h2>
+                      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                        กดครั้งเดียว: ตัดช่วงเงียบ ทำซับ ใส่สไตล์ หัวข้อ การ์ด และการ์ดปิดท้าย
+                        แก้ต่อได้ทุกอย่าง หรือกดย้อนกลับครั้งเดียวกลับเหมือนเดิม
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    className="mt-3 w-full"
+                    onClick={() => void autoEdit()}
+                    disabled={autoRunning || transcribing || analyzing}
+                  >
+                    {autoRunning ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-4 w-4" />
+                    )}
+                    {autoRunning ? "กำลังทำให้…" : "✨ ทำให้เลย"}
+                  </Button>
+                  {!autoSteps && !words.length && speechSeconds > 0 && (
+                    <p className="mt-2 text-center text-[11px] text-muted-foreground">
+                      ใช้โควตาทำซับประมาณ {Math.max(1, Math.ceil(speechSeconds / 60))} นาที
+                    </p>
+                  )}
+                  {autoSteps && (
+                    <ol className="mt-3 space-y-1.5" aria-live="polite">
+                      {autoSteps.map((step) => (
+                        <li key={step.key} className="flex items-center gap-2 text-xs">
+                          {step.state === "run" ? (
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                          ) : step.state === "done" ? (
+                            <CircleCheck className="h-4 w-4 shrink-0 text-primary" />
+                          ) : step.state === "fail" ? (
+                            <CircleX className="h-4 w-4 shrink-0 text-destructive" />
+                          ) : step.state === "skip" ? (
+                            <CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          ) : (
+                            <CircleDashed className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          )}
+                          <span
+                            className={cn(
+                              step.state === "wait" || step.state === "skip"
+                                ? "text-muted-foreground"
+                                : "text-foreground",
+                            )}
+                          >
+                            {step.label}
+                          </span>
+                          {step.note && (
+                            <span className="text-muted-foreground">· {step.note}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {autoSteps && !autoRunning && autoSteps.every((s) => s.state !== "fail") && (
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          seekTo(0);
+                          togglePlay();
+                        }}
+                      >
+                        <Play className="h-4 w-4" /> ดูผลลัพธ์
+                      </Button>
+                      <Button size="sm" onClick={() => setTab("export")}>
+                        <Download className="h-4 w-4" /> ส่งออก
+                      </Button>
+                    </div>
+                  )}
+                </section>
+              )}
               <section aria-labelledby="ai-tools-heading">
                 {/* The panel header already says "เครื่องมือ AI". */}
                 <h2 id="ai-tools-heading" className="sr-only">
@@ -3409,8 +3936,8 @@ function Studio() {
                     <div className="mt-3 flex flex-wrap items-center gap-2 sm:ml-[52px]">
                       <Button
                         size="sm"
-                        onClick={runTranscribe}
-                        disabled={transcribing || !file || analyzing}
+                        onClick={() => void runTranscribe()}
+                        disabled={transcribing || !file || analyzing || autoRunning}
                       >
                         {transcribing || analyzing ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -3956,22 +4483,43 @@ function Studio() {
               activeStyle={style}
               language={languages[0] ?? "th"}
               onChange={changeGlobalStyle}
-              onSelect={(preset) => {
-                changeGlobalStyle((current) => ({
-                  ...preset,
-                  captionMode: current.captionMode ?? preset.captionMode,
-                  joinWords: current.joinWords ?? preset.joinWords,
-                  // presets on the default Latin font keep the font picked for the language
-                  fontFamily:
-                    preset.fontFamily === baseStyle.fontFamily
-                      ? current.fontFamily
-                      : preset.fontFamily,
-                }));
-                toast.success(`ใช้สไตล์ ${preset.name}`);
-              }}
+              onSelect={pickStyle}
             />
           )}
+          {tab === "templates" && (cardsTemplate || templateItems.length > 0) && (
+            <div className="mb-5">
+              <TemplateItemsPanel
+                items={templateItems}
+                onChange={setTemplateItems}
+                now={() => clock.get()}
+                duration={duration}
+                onSeek={seekTo}
+                onSuggest={
+                  groups.length
+                    ? async () => {
+                        await suggestCards();
+                      }
+                    : undefined
+                }
+                kinds={TEMPLATE_KINDS[templateId] ?? TEMPLATE_KINDS["podcast"]!}
+                selectedId={selectedTemplateItem}
+                face={{ status: faceStatus, on: avoidFace, onChange: toggleAvoidFace }}
+                lineKeysOf={(item) => lineKeys(item, itemsTheme)}
+              />
+            </div>
+          )}
 
+          {tab === "templates" && (
+            <StylePicker
+              templatesOnly
+              sampleFrame={sampleFrame}
+              activeId={style.id}
+              activeStyle={style}
+              language={languages[0] ?? "th"}
+              onChange={changeGlobalStyle}
+              onSelect={pickStyle}
+            />
+          )}
           {tab === "customize" && (
             <div className="space-y-5">
               <StyleControls
@@ -4329,9 +4877,11 @@ function Studio() {
                       />
                       {(() => {
                         // Every visible clip: the caption line, then free texts on top.
-                        const line = captionsOn
-                          ? groups.find((g) => captionShowsAt(g, t, 0, quiet))
-                          : undefined;
+                        // Podcast Stack draws its caption line in TemplateItemsOverlay
+                        const line =
+                          captionsOn && !stackOn
+                            ? groups.find((g) => captionShowsAt(g, t, 0, quiet))
+                            : undefined;
                         const visible = [
                           ...(line
                             ? [
@@ -4385,6 +4935,33 @@ function Studio() {
                         sceneElements={sceneElements}
                         time={t}
                         height={frameHeight}
+                      />
+                      <TemplateItemsOverlay
+                        items={templateItems}
+                        theme={itemsTheme}
+                        time={t}
+                        width={frameWidth}
+                        height={frameHeight}
+                        onChange={setTemplateItems}
+                        interactive={!playing}
+                        selectedId={selectedTemplateItem}
+                        onSelect={(id) => {
+                          setSelectedTemplateItem(id);
+                          if (id) {
+                            letGoForTemplate();
+                            setTab("templates");
+                          }
+                        }}
+                        stack={
+                          stackOn
+                            ? {
+                                line: captionsOn
+                                  ? (groups.find((g) => captionShowsAt(g, t, 0, quiet)) ?? null)
+                                  : null,
+                                options: stackOptions,
+                              }
+                            : undefined
+                        }
                       />
                       {stickers.some((sticker) => sticker.kind !== "text") && (
                         <StickerOverlay
@@ -4568,6 +5145,9 @@ function Studio() {
               onSelectPart={selectPart}
               selectedSound={selectedSound}
               onSelectSound={selectSound}
+              selectedTemplate={selectedTemplateItem}
+              onSelectTemplate={selectTemplateItem}
+              onTemplateTime={retimeTemplateItem}
               onSoundTime={retimeSound}
               onSelectSticker={(id) => {
                 setSelectedWord(null);
@@ -4576,6 +5156,7 @@ function Studio() {
                 setTab("stickers");
               }}
               onDeselect={() => {
+                setSelectedTemplateItem(null);
                 setSelectedWord(null);
                 setSelectedSticker(null);
                 setSelectedSound(null);
@@ -4696,6 +5277,7 @@ function Studio() {
               )}
               <WordTrack
                 onDeselect={() => {
+                  setSelectedTemplateItem(null);
                   setMultiClips([]);
                   setSelectedPart(null);
                 }}
@@ -4729,6 +5311,9 @@ function Studio() {
                 onSelectPart={selectPart}
                 selectedSound={selectedSound}
                 onSelectSound={selectSound}
+                selectedTemplate={selectedTemplateItem}
+                onSelectTemplate={selectTemplateItem}
+                onTemplateTime={retimeTemplateItem}
                 onSoundTime={retimeSound}
                 onSelectSticker={(id) => {
                   setSelectedWord(null);
@@ -4967,7 +5552,7 @@ function Studio() {
             selectedPlainSticker != null)
         }
         aria-label="เมนูเครื่องมือ"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-6 border-t border-border bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-7 border-t border-border bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
         {SECTIONS.map(({ id, short, tab: target, icon: Icon }) => {
           const current = sectionOf(tab) === id;
@@ -4980,7 +5565,7 @@ function Studio() {
                 if (!current) setTab(target);
               }}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 text-[11px]",
+                "flex min-w-0 flex-col items-center justify-center gap-1 text-[10px] sm:text-[11px]",
                 current ? "font-semibold text-primary" : "text-muted-foreground",
               )}
             >

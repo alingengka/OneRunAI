@@ -31,6 +31,8 @@ export type TimelineLanes = {
    * free texts on rows below. When given, it replaces the word-by-word row.
    */
   texts?: { id: string; kind: "caption" | "text"; label: string; start: number; end: number }[];
+  /** Template cards and labels (pink track, stacked when they overlap). */
+  templates?: { id: string; label: string; start: number; end: number }[];
   /** Sound effects from the sound library (blue track, stacked when they overlap). */
   sounds?: { id: string; label: string; start: number; end: number }[];
 };
@@ -93,6 +95,10 @@ type Props = {
   onSelectPart?: (index: number) => void;
   selectedSound?: string | null;
   onSelectSound?: (id: string) => void;
+  selectedTemplate?: string | null;
+  onSelectTemplate?: (id: string) => void;
+  /** Drag a selected template card to move it, or its edges to trim it. */
+  onTemplateTime?: (id: string, start: number, end: number) => void;
   /** A selected sound dragged (move) or trimmed at an edge. */
   onSoundTime?: (id: string, start: number, end: number) => void;
   className?: string;
@@ -149,6 +155,9 @@ export function WordTrack({
   lanes,
   selectedSticker = null,
   onSelectSticker,
+  selectedTemplate = null,
+  onSelectTemplate,
+  onTemplateTime,
   onStickerTime,
   selectedText = null,
   onSelectText,
@@ -584,6 +593,8 @@ export function WordTrack({
   const stickerItems = lanes?.stickers ?? [];
   // Overlapping stickers/texts go on separate rows, like CapCut's stacked tracks.
   const stickerRows = useMemo(() => stackRows(stickerItems), [stickerItems]);
+  const templateItems = lanes?.templates ?? [];
+  const templateRows = useMemo(() => stackRows(templateItems), [templateItems]);
   const soundItems = lanes?.sounds ?? [];
   const soundRows = useMemo(() => stackRows(soundItems), [soundItems]);
   const showRuler = !compact || centered;
@@ -615,6 +626,7 @@ export function WordTrack({
   const stickerRowH = centered ? 22 : 26;
   const stickerH = stickerItems.length ? stickerRows.count * (stickerRowH + 2) - 2 : 0;
   const soundH = soundItems.length ? soundRows.count * (stickerRowH + 2) - 2 : 0;
+  const templateH = templateItems.length ? templateRows.count * (stickerRowH + 2) - 2 : 0;
   const audioH = peaks.length ? (centered ? 16 : 24) : 0;
   let cursor = showRuler ? RULER + 4 : compact ? 9 : 30;
   const videoTop = cursor;
@@ -623,6 +635,8 @@ export function WordTrack({
   if (!textMode) cursor += blockHeight + GAP;
   const textTop = cursor;
   if (textH) cursor += textH + GAP;
+  const templateTop = cursor;
+  if (templateH) cursor += templateH + GAP;
   const stickerTop = cursor;
   if (stickerH) cursor += stickerH + GAP;
   const soundTop = cursor;
@@ -640,7 +654,7 @@ export function WordTrack({
     top: number;
     height: number;
     selected: boolean;
-    palette: "purple" | "amber" | "sky";
+    palette: "purple" | "amber" | "sky" | "pink";
     onSelect: (event: ReactMouseEvent<HTMLElement>) => void;
     onTime?: ((start: number, end: number) => void) | undefined;
     /** dragging moves these clips together (several selected) */
@@ -688,6 +702,7 @@ export function WordTrack({
     };
     const purple = item.palette === "purple";
     const sky = item.palette === "sky";
+    const pink = item.palette === "pink";
     return (
       <div
         key={item.key}
@@ -715,12 +730,16 @@ export function WordTrack({
               ? "cursor-grab touch-none border-2 border-white bg-violet-500 text-white shadow-[0_0_0_1px_rgba(0,0,0,0.4)]"
               : sky
                 ? "cursor-grab touch-none border-2 border-white bg-sky-500 text-white shadow-[0_0_0_1px_rgba(0,0,0,0.4)]"
-                : "cursor-grab touch-none border-2 border-amber-400 bg-amber-500/25"
+                : pink
+                  ? "cursor-grab touch-none border-2 border-white bg-pink-500 text-white shadow-[0_0_0_1px_rgba(0,0,0,0.4)]"
+                  : "cursor-grab touch-none border-2 border-amber-400 bg-amber-500/25"
             : purple
               ? "border-violet-400/40 bg-violet-600/85 text-white"
               : sky
                 ? "border-sky-400/40 bg-sky-700/80 text-white"
-                : "border-amber-700/60 bg-amber-900/40 text-amber-100",
+                : pink
+                  ? "border-pink-400/40 bg-pink-700/80 text-white"
+                  : "border-amber-700/60 bg-amber-900/40 text-amber-100",
         )}
         style={{
           left: item.start * pps,
@@ -741,7 +760,7 @@ export function WordTrack({
               onPointerCancel={end}
               className={cn(
                 "absolute inset-y-0 left-0 w-3 cursor-ew-resize touch-none",
-                purple || sky ? "bg-white" : "bg-amber-400/80",
+                purple || sky || pink ? "bg-white" : "bg-amber-400/80",
               )}
             />
             <span
@@ -752,7 +771,7 @@ export function WordTrack({
               onPointerCancel={end}
               className={cn(
                 "absolute inset-y-0 right-0 w-3 cursor-ew-resize touch-none",
-                purple || sky ? "bg-white" : "bg-amber-400/80",
+                purple || sky || pink ? "bg-white" : "bg-amber-400/80",
               )}
             />
           </>
@@ -1064,6 +1083,30 @@ export function WordTrack({
                     height: Math.abs(marquee.y1 - marquee.y0),
                   }}
                 />
+              )}
+            </div>
+          )}
+
+          {templateH > 0 && (
+            <div
+              className="absolute"
+              style={{ left: origin, width, top: templateTop, height: templateH }}
+            >
+              {templateItems.map((item) =>
+                laneBlock({
+                  key: `template:${item.id}`,
+                  label: item.label,
+                  start: item.start,
+                  end: item.end,
+                  top: (templateRows.rowOf.get(item.id) ?? 0) * (stickerRowH + 2),
+                  height: stickerRowH,
+                  selected: selectedTemplate === item.id,
+                  palette: "pink",
+                  onSelect: () => onSelectTemplate?.(item.id),
+                  onTime: onTemplateTime
+                    ? (start, end) => onTemplateTime(item.id, start, end)
+                    : undefined,
+                }),
               )}
             </div>
           )}

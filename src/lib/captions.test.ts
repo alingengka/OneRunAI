@@ -111,9 +111,10 @@ assert(balancedSplitIndex(["a", "bb", "ccccccccc"]) === 2, "lead-in before a lon
   assert(tokenizeWords("hello, world").join("|") === "hello,|world", "english unchanged");
 }
 
-// No caption on screen while nobody speaks — in every caption style.
+// No caption on screen while nobody speaks — in every style and template.
 // (This came back three times; keep it guarded.)
 {
+  const { templates, templateLooks } = await import("./templates");
   // "a b", 1.5 s of silence, then "c d e f": the pause falls inside a
   // 3- or 4-word line, the case that showed captions over silence
   const talk = [
@@ -125,7 +126,7 @@ assert(balancedSplitIndex(["a", "bb", "ccccccccc"]) === 2, "lead-in before a lon
     w("f", 3.05, 3.3),
   ];
   const silent = [0.9, 1.3, 1.8];
-  const looks = [...stylePresets];
+  const looks = [...stylePresets, ...templates.map((t) => t.build(templateLooks[0]!))];
   for (const look of looks) {
     for (const words of [talk, assignClipIds(talk, look)]) {
       const groups = groupCaptions(words, look);

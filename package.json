@@ -12,11 +12,13 @@
     "format": "prettier --write .",
     "guard:lao": "bun run scripts/lao-subtitle-guard.ts",
     "guard:media": "bun run scripts/media-guard.ts",
+    "guard:auto": "bun run scripts/auto-edit-guard.ts",
     "eval:transcribe": "bun run scripts/transcribe-eval.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
     "@mediabunny/aac-encoder": "1.61.0",
+    "@mediapipe/tasks-vision": "1.2.3",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",

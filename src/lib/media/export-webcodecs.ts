@@ -10,6 +10,13 @@
  * AudioEncoder จากนั้นรวม video+audio เป็นไฟล์ .mp4 เดียวด้วย mp4-muxer
  */
 import { releaseCanvas } from "./release-canvas";
+import {
+  loadTemplateFont,
+  loadTemplateImages,
+  type StackOptions,
+  type TemplateItem,
+  type TemplateTheme,
+} from "../template-items";
 import { aacAudioSpecificConfig } from "./aac-config";
 
 /** AAC configs get the plain 2-byte AudioSpecificConfig (see aac-config). */
@@ -79,6 +86,20 @@ export type WebCodecsExportResult = {
   soundsSkipped: boolean;
   videoCodec: string;
   renderMs: number;
+  /** where the pictures came from (seeking the <video> is several times slower) */
+  frameSource: FrameSource;
+};
+
+export type FrameSource = {
+  /** the in-order decoder could open this clip */
+  reader: boolean;
+  decoded: number;
+  /** a short decoder gap: the previous picture again */
+  reused: number;
+  seeked: number;
+  seekMs: number;
+  /** why the decoder was given up part way, if it was */
+  dropped: string;
 };
 
 const dbg = (m: string) => {
@@ -499,8 +520,6 @@ export async function exportWebCodecsVideo(
   onProgress?: Progress,
   options: {
     smoothCuts?: boolean;
-    /** stretches with no speech: no caption line there */
-    quiet?: { start: number; end: number }[];
     /** the clip's audio as the editor already decoded it (saves reading the file again) */
     sourceAudio?: AudioBuffer | null;
     /** a note for the person about a slow step in progress (null when it ends) */
@@ -514,6 +533,12 @@ export async function exportWebCodecsVideo(
     stickers?: Sticker[];
     /** Output frame rate; defaults to 30. */
     fps?: number;
+    /** Template cards and labels, with their colours. */
+    templateItems?: TemplateItem[];
+    /** stretches with no speech: no caption line there */
+    quiet?: { start: number; end: number }[];
+    templateTheme?: TemplateTheme;
+    stackCaption?: StackOptions & { font: string };
     /** Sound effects from the sound library. */
     sounds?: SoundClip[];
     /**
@@ -583,6 +608,14 @@ export async function exportWebCodecsVideo(
   let brollTrack: BrollTrack | null = null;
   let stickerLayer: StickerLayer | null = null;
   let frames: FrameReader | null = null;
+  const frameSource: FrameSource = {
+    reader: false,
+    decoded: 0,
+    reused: 0,
+    seeked: 0,
+    seekMs: 0,
+    dropped: "",
+  };
   /** Encoded-but-not-yet-output frame copies, for recovering a failed encoder. */
   const pending: { index: number; frame: VideoFrame }[] = [];
   let outputCanvas: HTMLCanvasElement | null = null;
@@ -657,6 +690,7 @@ export async function exportWebCodecsVideo(
     const sampleTimes = plan.map((frame) => frame.sample);
 
     frames = await openFrameReader(sourceBlob, sampleTimes, { width, height, fit: "fill" });
+    frameSource.reader = !!frames;
     dbg(frames ? "decoding frames in order" : "falling back to seeking");
 
     brollTrack = await createBrollTrack(brollWindows(options.scenes, options.sceneElements), {
@@ -668,10 +702,13 @@ export async function exportWebCodecsVideo(
       await stickerLayer.prepare(options.stickers);
     }
 
+    if (options.templateTheme) {
+      await loadTemplateFont(options.templateTheme);
+      await loadTemplateImages(options.templateItems ?? []);
+    }
     const renderer = createBurnRenderer(ctx, width, height, groups, style, {
       captions: options.captions,
       smoothCuts: options.smoothCuts,
-      quiet: options.quiet,
       transitions: options.transitions,
       segments,
       scenes: options.scenes,
@@ -679,6 +716,10 @@ export async function exportWebCodecsVideo(
       brollTrack,
       stickers: options.stickers,
       stickerLayer: stickerLayer ?? undefined,
+      templateItems: options.templateItems,
+      quiet: options.quiet,
+      templateTheme: options.templateTheme,
+      stackCaption: options.stackCaption,
     });
 
     // ไม่ต้องลด fps ตามความสามารถเครื่องอีกแล้ว เพราะไม่ได้อัดตามเวลาจริง
@@ -913,6 +954,15 @@ export async function exportWebCodecsVideo(
     };
     let slowSeeks = 0;
     const seekImage = async (sample: number): Promise<CanvasImageSource> => {
+      const seekStarted = performance.now();
+      try {
+        return await seekImageOnce(sample);
+      } finally {
+        frameSource.seeked++;
+        frameSource.seekMs += performance.now() - seekStarted;
+      }
+    };
+    const seekImageOnce = async (sample: number): Promise<CanvasImageSource> => {
       await ensureVideoReady();
       try {
         await seekTo(video, sample);
@@ -960,13 +1010,16 @@ export async function exportWebCodecsVideo(
         } catch (error) {
           // The decoder gave up part way: finish the rest by seeking.
           dbg(`in-order decode failed, seeking instead: ${String(error)}`);
+          frameSource.dropped = `error at frame ${frameIndex}: ${String(error).slice(0, 120)}`;
           frames.dispose();
           frames = null;
         }
       }
       const decoded = !!image;
-      if (decoded) misses = 0;
-      else if (frames) {
+      if (decoded) {
+        misses = 0;
+        frameSource.decoded++;
+      } else if (frames) {
         misses++;
         // only at the start: nothing has been shown yet
         if (!lastImage && frameIndex === 0 && waiting.length < fps) {
@@ -977,9 +1030,12 @@ export async function exportWebCodecsVideo(
         // repeat it to the end: a customer's iPhone export showed one still
         // picture for the whole clip. Seek those frames instead, and stop
         // asking a decoder that has had nothing for a second.
-        if (lastImage && misses <= 3) image = lastImage;
-        else if (misses > fps) {
+        if (lastImage && misses <= 3) {
+          image = lastImage;
+          frameSource.reused++;
+        } else if (misses > fps) {
           dbg(`no decoded picture for ${misses} frames, seeking instead`);
+          frameSource.dropped = `no picture for ${misses} frames from frame ${frameIndex}`;
           frames.dispose();
           frames = null;
         }
@@ -1163,6 +1219,7 @@ export async function exportWebCodecsVideo(
       soundsSkipped,
       videoCodec: videoConfig.codec,
       renderMs: performance.now() - started,
+      frameSource,
     };
   } finally {
     video.pause();
