@@ -13,6 +13,8 @@ const MESSAGES: Record<string, string> = {
   ACCESS_EXPIRED:
     'ช่วงทดลองใช้หรือแพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้า "แพ็กเกจ" (ACCESS_EXPIRED)',
   QUOTA_EXCEEDED: "โควตาการใช้ AI ของคุณหมดแล้ว กรุณาอัปเกรดหรือรอรอบเดือนใหม่ (QUOTA_EXCEEDED)",
+  MEMBERS_ONLY:
+    'Template และการ์ดจาก AI สำหรับสมาชิกรายเดือนและรายปี สมัครได้ที่หน้า "แพ็กเกจ" (MEMBERS_ONLY)',
 };
 
 function accountError(code: string): Error {
@@ -30,6 +32,19 @@ export async function getAccountStatus(userId: string): Promise<AccountStatus> {
     quotaSeconds: Number(row?.quota_seconds ?? 0),
     usedSeconds: Number(row?.used_seconds ?? 0),
   };
+}
+
+/** Throws unless a monthly or yearly plan is active (or the person is an admin). */
+export async function assertMember(userId: string): Promise<void> {
+  const status = await getAccountStatus(userId);
+  if (status.status === "paid") return;
+  const { data } = await supabaseAdmin
+    .from("profiles")
+    .select("is_admin")
+    .eq("id", userId)
+    .maybeSingle();
+  if (data?.is_admin) return;
+  throw accountError(status.status === "expired" ? "ACCESS_EXPIRED" : "MEMBERS_ONLY");
 }
 
 /** Throws unless the trial or subscription is active. */

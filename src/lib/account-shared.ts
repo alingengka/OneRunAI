@@ -1,6 +1,11 @@
 /** Account helpers safe to import from client code. */
 
-export const ACCOUNT_ERROR_CODES = ["ACCESS_EXPIRED", "QUOTA_EXCEEDED", "Unauthorized"] as const;
+export const ACCOUNT_ERROR_CODES = [
+  "ACCESS_EXPIRED",
+  "QUOTA_EXCEEDED",
+  "MEMBERS_ONLY",
+  "Unauthorized",
+] as const;
 
 /** True for errors that retrying cannot fix (no access, no quota, signed out). */
 export function isAccountError(error: unknown): boolean {

@@ -7,8 +7,9 @@ export const suggestTemplateCards = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => suggestInput.parse(data))
   .handler(async ({ data, context }) => {
-    const { assertAccess } = await import("./account.server");
-    await assertAccess(context.userId);
+    // templates are for monthly and yearly members (a free trial sees them locked)
+    const { assertMember } = await import("./account.server");
+    await assertMember(context.userId);
     const { suggestTemplateItems } = await import("./template-ai.server");
     return suggestTemplateItems(data);
   });
