@@ -89,6 +89,11 @@ try {
   // count the page's loads and wait until it has stayed put for a while.
   let loads = 0;
   page.on("load", () => loads++);
+  const pageErrors: string[] = [];
+  page.on("pageerror", (e) => pageErrors.push(String(e).slice(0, 300)));
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") pageErrors.push(m.text().slice(0, 300));
+  });
   await page.goto(`${APP}/app?proxy=0`, { waitUntil: "load" });
   const editorReady = () =>
     page.waitForFunction(() => !!(window as unknown as Probe).__shortcutState, undefined, {
@@ -119,7 +124,33 @@ try {
     await page.locator('input[type="file"]').first().setInputFiles(clip);
     ready = await analysed(60_000);
   }
-  if (!ready) throw new Error("อัปโหลดคลิปแล้ววิเคราะห์ไม่เสร็จ (ลอง 3 รอบ)");
+  if (!ready) {
+    // what the page knew, so a failure on another machine (CI) can be explained
+    const state = await page.evaluate(() => {
+      const s = (window as unknown as Probe).__shortcutState as Record<string, unknown> | undefined;
+      const toasts = [...document.querySelectorAll("[data-sonner-toast]")].map(
+        (t) => t.textContent,
+      );
+      const codecs = {
+        audioDecoder: typeof AudioDecoder !== "undefined",
+        videoDecoder: typeof VideoDecoder !== "undefined",
+        mp4Aac: document
+          .createElement("video")
+          .canPlayType('video/mp4; codecs="avc1.640028, mp4a.40.2"'),
+      };
+      return {
+        analyzing: s?.["analyzing"],
+        segmentCount: s?.["segmentCount"],
+        duration: s?.["duration"],
+        toasts,
+        codecs,
+        ua: navigator.userAgent,
+      };
+    });
+    console.log("page state:", JSON.stringify(state));
+    console.log("page errors:", JSON.stringify(pageErrors.slice(-10)));
+    throw new Error("อัปโหลดคลิปแล้ววิเคราะห์ไม่เสร็จ (ลอง 3 รอบ)");
+  }
   const button = page.getByRole("button", { name: /ทำให้เลย/ });
   await button.waitFor({ state: "visible", timeout: 60_000 });
   const card = page.locator("section[aria-labelledby=auto-edit-heading]");
