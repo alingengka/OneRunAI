@@ -84,21 +84,44 @@ try {
       };`,
     }),
   );
+  // A fresh dev server (as in CI) prepares its packages on the first visit and
+  // then reloads the page by itself, which threw away a clip already picked:
+  // count the page's loads and wait until it has stayed put for a while.
+  let loads = 0;
+  page.on("load", () => loads++);
   await page.goto(`${APP}/app?proxy=0`, { waitUntil: "load" });
-  await page.waitForFunction(() => !!(window as unknown as Probe).__shortcutState, undefined, {
-    timeout: 90_000,
-  });
-  await page.locator('input[type="file"]').first().setInputFiles(clip);
+  const editorReady = () =>
+    page.waitForFunction(() => !!(window as unknown as Probe).__shortcutState, undefined, {
+      timeout: 120_000,
+    });
+  await editorReady();
+  for (let seen = -1; seen !== loads;) {
+    seen = loads;
+    await page.waitForTimeout(4000);
+    await editorReady();
+  }
+  const analysed = (timeout: number) =>
+    page
+      .waitForFunction(
+        () => {
+          const s = (window as unknown as Probe).__shortcutState;
+          return !!s && !s.analyzing && (s.segmentCount ?? 0) > 0;
+        },
+        undefined,
+        { timeout },
+      )
+      .then(() => true)
+      .catch(() => false);
+  // pick the clip; again if a late reload still lost it
+  let ready = false;
+  for (let attempt = 1; attempt <= 3 && !ready; attempt++) {
+    await editorReady();
+    await page.locator('input[type="file"]').first().setInputFiles(clip);
+    ready = await analysed(60_000);
+  }
+  if (!ready) throw new Error("อัปโหลดคลิปแล้ววิเคราะห์ไม่เสร็จ (ลอง 3 รอบ)");
   const button = page.getByRole("button", { name: /ทำให้เลย/ });
   await button.waitFor({ state: "visible", timeout: 60_000 });
-  await page.waitForFunction(
-    () => {
-      const s = (window as unknown as Probe).__shortcutState;
-      return !!s && !s.analyzing && (s.segmentCount ?? 0) > 0;
-    },
-    undefined,
-    { timeout: 60_000 },
-  );
   const card = page.locator("section[aria-labelledby=auto-edit-heading]");
   check(/ใช้โควตาทำซับประมาณ \d+ นาที/.test(await card.innerText()), "บอกโควตาที่จะใช้ก่อนกด");
 
