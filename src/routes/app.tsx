@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useAccount } from "@/lib/auth";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -16,6 +17,7 @@ import {
   CircleDashed,
   CircleMinus,
   CircleX,
+  Lock,
   Maximize2,
   X,
   Save,
@@ -540,6 +542,19 @@ function Studio() {
   const [lexRules, setLexRules] = useState<LexRule[]>([]);
   const [words, setWords] = useState<Word[]>([]);
   const [style, setStyle] = useState<CaptionStyle>(baseStyle);
+  /**
+   * Templates and "ทำให้เลย" are for paying members (monthly or yearly) and
+   * admins; a free trial sees them locked. Until the account has loaded they
+   * stay open (the server refuses the AI cards on its own).
+   */
+  const account = useAccount(true).data;
+  const templatesUnlocked = !account || account.status === "paid" || account.isAdmin;
+  const showMembersOnly = () =>
+    toast.message('Template และปุ่ม "ทำให้เลย" สำหรับสมาชิกรายเดือนและรายปี', {
+      description: "สมัครแพ็กเกจเพื่อใช้ template, การ์ดจาก AI และทำคลิปในคลิกเดียว",
+      duration: 8000,
+      action: { label: "ดูแพ็กเกจ", onClick: () => window.location.assign("/billing") },
+    });
   const activeTemplate = templateOf(style);
   const cardsTemplate = activeTemplate ? !!templateById(activeTemplate.template)?.cards : false;
   const templateLookId = activeTemplate?.look ?? "butter";
@@ -3331,6 +3346,10 @@ function Studio() {
 
   /** A style or template picked in the Style or Template menu. */
   const pickStyle = (preset: CaptionStyle) => {
+    if (templateOf(preset) && !templatesUnlocked) {
+      showMembersOnly();
+      return;
+    }
     changeGlobalStyle((current) => ({
       ...preset,
       captionMode: current.captionMode ?? preset.captionMode,
@@ -3384,6 +3403,10 @@ function Studio() {
   };
 
   const suggestCards = async (forTemplate: string = templateId): Promise<boolean> => {
+    if (!templatesUnlocked) {
+      showMembersOnly();
+      return false;
+    }
     try {
       const lang = languages[0] ?? "lo";
       const answer = await suggestCardsFn({
@@ -3438,6 +3461,10 @@ function Studio() {
   const autoRunning = !!autoSteps?.some((step) => step.state === "run" || step.state === "wait");
   const autoEdit = async () => {
     if (!file || autoRunning) return;
+    if (!templatesUnlocked) {
+      showMembersOnly();
+      return;
+    }
     const useTemplate: AiCardTemplate = AI_CARD_TEMPLATES.includes(templateId as AiCardTemplate)
       ? (templateId as AiCardTemplate)
       : "podcast";
@@ -3848,12 +3875,18 @@ function Studio() {
                   >
                     {autoRunning ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
+                    ) : templatesUnlocked ? (
                       <Wand2 className="h-4 w-4" />
+                    ) : (
+                      <Lock className="h-4 w-4" />
                     )}
-                    {autoRunning ? "กำลังทำให้…" : "✨ ทำให้เลย"}
+                    {autoRunning
+                      ? "กำลังทำให้…"
+                      : templatesUnlocked
+                        ? "✨ ทำให้เลย"
+                        : "ทำให้เลย · สำหรับสมาชิก"}
                   </Button>
-                  {!autoSteps && !words.length && speechSeconds > 0 && (
+                  {templatesUnlocked && !autoSteps && !words.length && speechSeconds > 0 && (
                     <p className="mt-2 text-center text-[11px] text-muted-foreground">
                       ใช้โควตาทำซับประมาณ {Math.max(1, Math.ceil(speechSeconds / 60))} นาที
                     </p>
@@ -4509,6 +4542,20 @@ function Studio() {
             </div>
           )}
 
+          {tab === "templates" && !templatesUnlocked && (
+            <div className="mb-4 flex items-start gap-3 rounded-xl border border-primary/40 bg-primary/5 p-3">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">Template สำหรับสมาชิกรายเดือนและรายปี</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  ดูตัวอย่างได้ สมัครแพ็กเกจเพื่อใช้ template การ์ดจาก AI และปุ่ม "ทำให้เลย"
+                </p>
+              </div>
+              <Button size="sm" onClick={() => window.location.assign("/billing")}>
+                ดูแพ็กเกจ
+              </Button>
+            </div>
+          )}
           {tab === "templates" && (
             <StylePicker
               templatesOnly
